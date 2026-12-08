@@ -2,215 +2,603 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+local GuiService = game:GetService("GuiService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- Remove old GUI
 if playerGui:FindFirstChild("EmoteMenu") then
-    playerGui.EmoteMenu:Destroy()
+	playerGui.EmoteMenu:Destroy()
 end
 
 --==================================================
--- SAVE DATA
+-- BORDER COLOR PRESETS (NORMAL COLORS + CUSTOM)
 --==================================================
 
-local saveDataFileName = "EmoteMenuSettings_v1.json"
+local BORDER_PRESETS = {
+	{ key = "rainbow", en = "Rainbow", ar = "قوس قزح", color = nil },
+	{ key = "white", en = "White", ar = "أبيض", color = Color3.fromRGB(255, 255, 255) },
+	{ key = "black", en = "Black", ar = "أسود", color = Color3.fromRGB(15, 15, 18) },
+	{ key = "gray", en = "Gray", ar = "رمادي", color = Color3.fromRGB(145, 145, 155) },
+	{ key = "red", en = "Red", ar = "أحمر", color = Color3.fromRGB(255, 55, 55) },
+	{ key = "orange", en = "Orange", ar = "برتقالي", color = Color3.fromRGB(255, 130, 0) },
+	{ key = "yellow", en = "Yellow", ar = "أصفر", color = Color3.fromRGB(255, 220, 40) },
+	{ key = "green", en = "Green", ar = "أخضر", color = Color3.fromRGB(45, 200, 95) },
+	{ key = "cyan", en = "Cyan", ar = "سماوي", color = Color3.fromRGB(0, 205, 235) },
+	{ key = "blue", en = "Blue", ar = "أزرق", color = Color3.fromRGB(60, 125, 255) },
+	{ key = "purple", en = "Purple", ar = "بنفسجي", color = Color3.fromRGB(155, 80, 255) },
+	{ key = "pink", en = "Pink", ar = "وردي", color = Color3.fromRGB(255, 110, 180) },
+	{ key = "brown", en = "Brown", ar = "بني", color = Color3.fromRGB(145, 90, 50) },
+	{ key = "custom", en = "Custom", ar = "مخصص", color = nil }
+}
+
+local function getBorderPresetByKey(key)
+	for i, preset in ipairs(BORDER_PRESETS) do
+		if preset.key == key then
+			return preset, i
+		end
+	end
+	return BORDER_PRESETS[1], 1
+end
+
+local function clampRgbChannel(val)
+	local num = tonumber(val)
+	if not num then
+		return nil
+	end
+	return math.clamp(math.floor(num), 0, 255)
+end
+
+--==================================================
+-- SAVE DATA (BACKWARD COMPATIBLE)
+--==================================================
+
+local saveDataFileName = "EmoteMenuSettings_v2.json"
 
 local savedData = {
-    shortcuts = {},
-    settings = {
-        displayMode = "name",
-        size = 34,
-        shortcutTransparency = 0,
-        rainbowOutline = true,
-        lockEmotePositions = false
-    }
+	savedEmotes = {},
+	shortcuts = {},
+	stackPosition = {0, 140, 0, 20},
+	togglePosition = {0, 20, 0, 20},
+	settings = {
+		displayMode = "name",
+		size = 34,
+		shortcutTransparency = 0,
+		shortcutBackground = true,
+		emoteBorderColor = "rainbow",
+		customBorderRgb = {255, 255, 255},
+		rainbowOutline = true,
+		lockEmotePositions = false,
+		stackRowsPerLine = 0, -- 0 = Off, 1..8 = rows per column/line
+		stackSpacing = 6, -- px gap between stacked emotes
+		language = "en" -- "en" | "ar"
+	}
 }
 
 pcall(function()
-    if readfile and isfile and isfile(saveDataFileName) then
-        local decoded = HttpService:JSONDecode(readfile(saveDataFileName))
+	if readfile and isfile and isfile(saveDataFileName) then
+		local decoded = HttpService:JSONDecode(readfile(saveDataFileName))
 
-        if decoded then
-            if decoded.shortcuts then
-                savedData.shortcuts = decoded.shortcuts
-            end
+		if decoded then
+			if type(decoded.savedEmotes) == "table" then
+				savedData.savedEmotes = decoded.savedEmotes
+			end
 
-            if decoded.settings then
+			if type(decoded.shortcuts) == "table" then
+				savedData.shortcuts = decoded.shortcuts
+			end
 
-                if decoded.settings.displayMode then
-                    savedData.settings.displayMode =
-                        decoded.settings.displayMode
-                end
+			if type(decoded.stackPosition) == "table" and #decoded.stackPosition >= 4 then
+				savedData.stackPosition = decoded.stackPosition
+			end
 
-                if decoded.settings.size then
-                    savedData.settings.size =
-                        decoded.settings.size
-                end
+			if type(decoded.togglePosition) == "table" and #decoded.togglePosition >= 4 then
+				savedData.togglePosition = decoded.togglePosition
+			end
 
-                if decoded.settings.shortcutTransparency ~= nil then
-                    savedData.settings.shortcutTransparency =
-                        decoded.settings.shortcutTransparency
-                end
+			if type(decoded.settings) == "table" then
+				if decoded.settings.displayMode then
+					savedData.settings.displayMode = decoded.settings.displayMode
+				end
 
-                if decoded.settings.rainbowOutline ~= nil then
-                    savedData.settings.rainbowOutline =
-                        decoded.settings.rainbowOutline
-                end
+				if tonumber(decoded.settings.size) then
+					savedData.settings.size = math.clamp(tonumber(decoded.settings.size), 24, 80)
+				end
 
-                if decoded.settings.lockEmotePositions ~= nil then
-                    savedData.settings.lockEmotePositions =
-                        decoded.settings.lockEmotePositions
-                end
-            end
-        end
-    end
+				if tonumber(decoded.settings.shortcutTransparency) then
+					savedData.settings.shortcutTransparency = math.clamp(tonumber(decoded.settings.shortcutTransparency), 0, 1)
+				end
+
+				if decoded.settings.shortcutBackground ~= nil then
+					savedData.settings.shortcutBackground = decoded.settings.shortcutBackground == true
+				end
+
+				if type(decoded.settings.customBorderRgb) == "table" and #decoded.settings.customBorderRgb >= 3 then
+					savedData.settings.customBorderRgb = {
+						clampRgbChannel(decoded.settings.customBorderRgb[1]) or 255,
+						clampRgbChannel(decoded.settings.customBorderRgb[2]) or 255,
+						clampRgbChannel(decoded.settings.customBorderRgb[3]) or 255
+					}
+				end
+
+				if type(decoded.settings.emoteBorderColor) == "string" then
+					local _, idx = getBorderPresetByKey(decoded.settings.emoteBorderColor)
+					savedData.settings.emoteBorderColor = BORDER_PRESETS[idx].key
+				end
+
+				if decoded.settings.rainbowOutline ~= nil then
+					savedData.settings.rainbowOutline = decoded.settings.rainbowOutline
+					if type(decoded.settings.emoteBorderColor) ~= "string" then
+						savedData.settings.emoteBorderColor = decoded.settings.rainbowOutline and "rainbow" or "white"
+					end
+				end
+
+				if decoded.settings.lockEmotePositions ~= nil then
+					savedData.settings.lockEmotePositions = decoded.settings.lockEmotePositions
+				end
+
+				if tonumber(decoded.settings.stackRowsPerLine) then
+					savedData.settings.stackRowsPerLine = math.clamp(math.floor(tonumber(decoded.settings.stackRowsPerLine)), 0, 8)
+				end
+
+				if tonumber(decoded.settings.stackSpacing) then
+					savedData.settings.stackSpacing = math.clamp(math.floor(tonumber(decoded.settings.stackSpacing)), 0, 40)
+				end
+
+				if decoded.settings.language == "en" or decoded.settings.language == "ar" then
+					savedData.settings.language = decoded.settings.language
+				end
+			end
+		end
+	end
 end)
 
 --==================================================
--- EMOTES
+-- LOCALIZATION (ENGLISH / العربية)
 --==================================================
 
-local emotes = {
-    {id = 128881942124489, name = "Take The L"},
-    {id = 82250025202656, name = "Can I Join?"},
-    {id = 101675537943749, name = "Fright Funk"},
-    {id = 89114994401113, name = "Rampage"},
-    {id = 14353423348, name = "Wall Glitch"},
-    {id = 15610015346, name = "Speed Glitch"},
-    {id = 93738573538058, name = "Push Up"},
-    {id = 92237689732858, name = "Stomp"},
-    {id = 79414723643986, name = "Toxic Laugh"},
-    {id = 85488100591241, name = "Gangam Style"},
-    {id = 99326825873329, name = "Tidy"},
-    {id = 71210290786350, name = "Rollie"},
-    {id = 120302905807132, name = "Sturdy"},
-    {id = 99119486470970, name = "Bugi"},
-    {id = 79127989560307, name = "Moon walk"},
-    {id = 92032361108643, name = "Homero dance"},
-    {id = 113818946774721, name = "Arona Dance"},
-    {id = 95170557101676, name = "رقصة عامر"},
-    {id = 101573394483995, name = "Aura pose"},
-    {id = 102969703404968, name = "Go Mufasa"},
-    {id = 125997227556930, name = "Jabba Switchway"},
-    {id = 125151359326769, name = "I see kreem"},
-    {id = 118688124889191, name = "Nya san"},
-    {id = 91673024802264, name = "Cat dance"},
-    {id = 103425984442966, name = "Take it"},
-    {id = 88789316279851, name = "Lay on back"},
-    {id = 95579617353997, name = "Shake that thang"},
-    {id = 93659771713494, name = "Blue shirt kid"},
-    {id = 95325218641213, name = "Psycho teddy"},
-    {id = 111743497143417, name = "Side lean"},
-    {id = 88969192102242, name = "Wall lean"},
-    {id = 115213031358991, name = "Beautiful day"},
-    {id = 111539333518905, name = "Split legs"},
-    {id = 125491951751014, name = "Hug"},
-    {id = 91739079549341, name = "Gift her"},
-    {id = 95148707883309, name = "Im sorry"},
-    {id = 118335095429529, name = "Head Scratch"},
-    {id = 140184938717896, name = "Fall"},
-    {id = 115203580644128, name = "Punching"},
-    {id = 105248382902194, name = "Party Rock"},
-    {id = 123074959481668, name = "Needy Roll"},
-    {id = 95385842020103, name = "Zero Two"},
-    {id = 117298421488287, name = "Bloodpop"}
+local LOCALE = {
+	en = {
+		toggle_emotes = "Emotes",
+		title_menu = "Emote Menu",
+		title_settings = "Settings",
+		tab_saved = "Saved",
+		tab_catalog = "Catalog",
+		search_saved_placeholder = "Search saved emotes...",
+		search_catalog_placeholder = "Search catalog emotes...",
+		id_box_placeholder = "Paste Emote ID to show only that ID...",
+		catalog_idle = "Type to search catalog emotes or paste an ID",
+		catalog_searching = "Searching \"%s\"...",
+		catalog_no_results = "No emotes found for \"%s\"",
+		catalog_found = "Found %d emotes",
+		catalog_loaded = "Loaded %d emotes",
+		catalog_showing_all = "Showing all matching emotes (%d)",
+		catalog_loading_more = "Loading more emotes...",
+		catalog_load_failed = "Failed to load more: %s",
+		catalog_unavailable = "Catalog search unavailable in this game",
+		catalog_saved_fav_only = "Showing %d saved/fav matches",
+		id_invalid = "Enter a valid numeric Emote ID",
+		id_showing_only = "Showing only Emote ID: %s",
+		load_more = "Load More Emotes",
+		emote_fallback = "Emote %s",
+		rename_placeholder = "Custom emote name...",
+		rename_btn = "Rename",
+		speed_label = "Speed",
+		apply_settings = "Apply Settings",
+		reset_all = "Reset All Settings",
+		sec_shortcuts = "SHORTCUTS",
+		sec_stack = "STACK LAYOUT",
+		sec_ui = "INTERFACE & LANGUAGE",
+		display_name = "Display: Emote Name",
+		display_thumb = "Display: Thumbnail",
+		size_label = "Size",
+		trans_label = "Transparency %%",
+		bg_on = "Shortcut Background: On",
+		bg_off = "Shortcut Background: Off",
+		border_dropdown_label = "Border Color: %s ▼",
+		rgb_r_placeholder = "R (0-255)",
+		rgb_g_placeholder = "G (0-255)",
+		rgb_b_placeholder = "B (0-255)",
+		lock_on = "Lock Positions: On",
+		lock_off = "Lock Positions: Off",
+		stack_rows_label = "Stack Rows / Line",
+		stack_spacing_label = "Stack Spacing",
+		rainbow_on = "Menu Rainbow Outline: On",
+		rainbow_off = "Menu Rainbow Outline: Off",
+		language_btn = "Language: English / العربية"
+	},
+	ar = {
+		toggle_emotes = "الرقصات",
+		title_menu = "قائمة الرقصات",
+		title_settings = "الإعدادات",
+		tab_saved = "المحفوظة",
+		tab_catalog = "المتجر",
+		search_saved_placeholder = "ابحث في الرقصات المحفوظة...",
+		search_catalog_placeholder = "ابحث في رقصات المتجر...",
+		id_box_placeholder = "الصق ID الرقصة لعرضها فقط...",
+		catalog_idle = "اكتب للبحث عن رقصات أو الصق رقم ID",
+		catalog_searching = "جاري البحث عن \"%s\"...",
+		catalog_no_results = "لا توجد نتائج لـ \"%s\"",
+		catalog_found = "تم العثور على %d رقصة",
+		catalog_loaded = "تم تحميل %d رقصة",
+		catalog_showing_all = "عرض جميع الرقصات المطابقة (%d)",
+		catalog_loading_more = "جاري تحميل المزيد...",
+		catalog_load_failed = "فشل تحميل المزيد: %s",
+		catalog_unavailable = "البحث في المتجر غير متاح هنا",
+		catalog_saved_fav_only = "عرض %d من المحفوظة والمفضلة",
+		id_invalid = "أدخل رقم Emote ID صحيحاً",
+		id_showing_only = "عرض Emote ID فقط: %s",
+		load_more = "تحميل المزيد",
+		emote_fallback = "رقصة %s",
+		rename_placeholder = "اسم مخصص للرقصة...",
+		rename_btn = "تسمية",
+		speed_label = "السرعة",
+		apply_settings = "تطبيق الإعدادات",
+		reset_all = "إعادة ضبط الكل",
+		sec_shortcuts = "الاختصارات",
+		sec_stack = "تخطيط التكديس",
+		sec_ui = "الواجهة واللغة",
+		display_name = "العرض: اسم الرقصة",
+		display_thumb = "العرض: صورة مصغرة",
+		size_label = "الحجم",
+		trans_label = "الشفافية %%",
+		bg_on = "خلفية الاختصار: مفعل",
+		bg_off = "خلفية الاختصار: معطل",
+		border_dropdown_label = "لون الحدود: %s ▼",
+		rgb_r_placeholder = "R (0-255)",
+		rgb_g_placeholder = "G (0-255)",
+		rgb_b_placeholder = "B (0-255)",
+		lock_on = "قفل المواقع: مفعل",
+		lock_off = "قفل المواقع: معطل",
+		stack_rows_label = "صفوف / سطر",
+		stack_spacing_label = "مسافة التكديس",
+		rainbow_on = "إطار قوس قزح للقائمة: مفعل",
+		rainbow_off = "إطار قوس قزح للقائمة: معطل",
+		language_btn = "اللغة: العربية / English"
+	}
 }
+
+local function tr(key, ...)
+	local lang = savedData.settings.language or "en"
+	local dict = LOCALE[lang] or LOCALE.en
+	local template = dict[key] or LOCALE.en[key] or key
+	if select("#", ...) > 0 then
+		return string.format(template, ...)
+	end
+	return template
+end
+
+local function getBorderPresetLocalizedName(preset)
+	if not preset then return "" end
+	if savedData.settings.language == "ar" then
+		return preset.ar
+	end
+	return preset.en
+end
+
+local function getCustomRgbColor()
+	local rgb = savedData.settings.customBorderRgb
+	if type(rgb) == "table" and #rgb >= 3 then
+		return Color3.fromRGB(
+			clampRgbChannel(rgb[1]) or 255,
+			clampRgbChannel(rgb[2]) or 255,
+			clampRgbChannel(rgb[3]) or 255
+		)
+	end
+	return Color3.fromRGB(255, 255, 255)
+end
 
 --==================================================
 -- VARIABLES
 --==================================================
 
-local shortcuts = {}
-local containerFrames = {}
+-- Each emote entry: { id = number, name = string, defaultName = string, favorited = boolean, speed = number? }
+local savedEmotesList = {}
+local savedEmotesMap = {} -- [id] = entry
+local savedRowFrames = {} -- [id] = { row = Frame, starBtn = TextButton, starFrame = Frame, refreshLanguage = function }
+local catalogStarButtons = {} -- [id] = { btn = TextButton, frame = Frame }
+local savedShortcutButtons = {} -- [id] = { btn = TextButton, frame = Frame }
+
+local shortcuts = {} -- [id] = Frame
+local shortcutMeta = {} -- [id] = { id = number, name = string, defaultName = string }
+
+local activeEmoteId = nil
+
+local stackRootFrame = Instance.new("Frame")
+local stackRootPos = UDim2.new(
+	savedData.stackPosition[1] or 0,
+	savedData.stackPosition[2] or 140,
+	savedData.stackPosition[3] or 0,
+	savedData.stackPosition[4] or 20
+)
 
 local isMenuDraggingEnabled = true
+local currentMainView = "emotes" -- "emotes" | "settings"
+local activeSubTab = "saved" -- "saved" | "catalog"
+
+local allCircleSliders = {}
 
 --==================================================
--- GLOBAL SHORTCUT DRAG LOCK
+-- GLOBAL SHORTCUT / STACK DRAG LOCK
 --==================================================
 
-local activeShortcutDrag = nil
-local activeShortcutInput = nil
+local activeDragTarget = nil
+local activeDragInput = nil
 
 --==================================================
 -- TEXT STROKE
 --==================================================
 
 local function addTextStroke(textObject)
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1
-    stroke.Color = Color3.fromRGB(0, 0, 0)
-    stroke.Parent = textObject
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1
+	stroke.Color = Color3.fromRGB(0, 0, 0)
+	stroke.Parent = textObject
 end
 
 --==================================================
--- PLAY EMOTE
+-- SCREEN BOUNDARY CLAMP HELPER (FULL SCREEN + TOPBAR REACH)
 --==================================================
+
+local function getFullScreenDimensions(ignoreInset)
+	local camera = workspace.CurrentCamera
+	local viewport = (camera and camera.ViewportSize) or Vector2.new(1280, 720)
+	if ignoreInset then
+		local topLeftInset, bottomRightInset = GuiService:GetGuiInset()
+		return Vector2.new(
+			viewport.X + topLeftInset.X + bottomRightInset.X,
+			viewport.Y + topLeftInset.Y + bottomRightInset.Y
+		)
+	end
+	return viewport
+end
+
+local function clampFrameToScreen(frame, pos, topInset, ignoreInset)
+	local screenSize = getFullScreenDimensions(ignoreInset == true)
+	local size = frame.AbsoluteSize
+	local minY = math.max(0, tonumber(topInset) or 0)
+
+	local maxX = math.max(0, screenSize.X - size.X)
+	local maxY = math.max(minY, screenSize.Y - size.Y)
+
+	local absX = pos.X.Scale * screenSize.X + pos.X.Offset
+	local absY = pos.Y.Scale * screenSize.Y + pos.Y.Offset
+
+	local clampedX = math.clamp(absX, 0, maxX)
+	local clampedY = math.clamp(absY, minY, maxY)
+
+	return UDim2.new(0, clampedX, 0, clampedY)
+end
+
+--==================================================
+-- PER-EMOTE CONFIG HELPERS
+--==================================================
+
+local function getEmoteEffectiveSpeed(emoteId)
+	local numId = tonumber(emoteId)
+	local entry = numId and savedEmotesMap[numId]
+	if entry and tonumber(entry.speed) then
+		return math.clamp(tonumber(entry.speed), 0.25, 3)
+	end
+	return 1
+end
+
+local function isEmoteFavorited(emoteId)
+	local numId = tonumber(emoteId)
+	local entry = numId and savedEmotesMap[numId]
+	return entry and entry.favorited == true
+end
+
+--==================================================
+-- EMOTE SPEED ENGINE
+--==================================================
+
+local function getCharacterAnimator()
+	local character = player.Character
+	if not character then
+		return nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return nil, nil
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if not animator then
+		animator = Instance.new("Animator")
+		animator.Parent = humanoid
+	end
+	return humanoid, animator
+end
+
+local function isDefaultMovementAnim(track)
+	local name = string.lower(track.Name or "")
+	if name == "walkanim" or name == "runanim" or name == "idleanim"
+	or name == "jumpanim" or name == "fallanim" or name == "climbanim"
+	or name == "swimanim" or name == "swimidle" or name == "toolnoneanim" then
+		return true
+	end
+
+	local anim = track.Animation
+	if anim and anim.AnimationId then
+		local idStr = tostring(anim.AnimationId)
+		if string.find(idStr, "507777826")
+		or string.find(idStr, "507767714")
+		or string.find(idStr, "507767968")
+		or string.find(idStr, "507765000")
+		or string.find(idStr, "507765644")
+		or string.find(idStr, "180435571")
+		or string.find(idStr, "180426354")
+		or string.find(idStr, "180436148")
+		or string.find(idStr, "125750702") then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function applySpeedToPlayingEmotes(targetEmoteId)
+	local _, animator = getCharacterAnimator()
+	if not animator then
+		return
+	end
+
+	local speed = getEmoteEffectiveSpeed(targetEmoteId or activeEmoteId)
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		if track.IsPlaying and not isDefaultMovementAnim(track) then
+			pcall(function()
+				track:AdjustSpeed(speed)
+			end)
+		end
+	end
+end
 
 local function playEmoteById(assetId)
-    local character = player.Character
+	local numericId = tonumber(assetId)
+	if not numericId then
+		return
+	end
 
-    if not character then
-        return
-    end
+	activeEmoteId = numericId
 
-    local humanoid =
-        character:FindFirstChildOfClass("Humanoid")
+	local humanoid, animator = getCharacterAnimator()
+	if not humanoid then
+		return
+	end
 
-    if not humanoid then
-        return
-    end
+	local targetSpeed = getEmoteEffectiveSpeed(numericId)
+	local playedTrack = nil
 
-    local success = pcall(function()
-        humanoid:PlayEmoteAndGetAnimTrackById(assetId)
-    end)
+	pcall(function()
+		local track = humanoid:PlayEmoteAndGetAnimTrackById(numericId)
+		if track then
+			playedTrack = track
+			pcall(function()
+				track:AdjustSpeed(targetSpeed)
+			end)
+		end
+	end)
 
-    if not success then
-        local desc =
-            humanoid:FindFirstChildOfClass("HumanoidDescription")
+	if not playedTrack then
+		local desc = humanoid:FindFirstChildOfClass("HumanoidDescription")
+		if desc then
+			pcall(function()
+				desc:AddEmote("Custom", numericId)
+				local track = humanoid:PlayEmoteAndGetAnimTrackById(numericId)
+				if track then
+					playedTrack = track
+					pcall(function()
+						track:AdjustSpeed(targetSpeed)
+					end)
+				end
+			end)
+		end
+	end
 
-        if desc then
-            pcall(function()
-                desc:AddEmote("Custom", assetId)
-                humanoid:PlayEmoteAndGetAnimTrackById(assetId)
-            end)
-        end
-    end
+	if not playedTrack and animator then
+		pcall(function()
+			local anim = Instance.new("Animation")
+			anim.AnimationId = "rbxassetid://" .. tostring(numericId)
+			local track = animator:LoadAnimation(anim)
+			track.Priority = Enum.AnimationPriority.Action4
+			track:Play()
+			track:AdjustSpeed(targetSpeed)
+			playedTrack = track
+		end)
+	end
+
+	task.delay(0.05, function()
+		if activeEmoteId == numericId then
+			applySpeedToPlayingEmotes(numericId)
+		end
+	end)
 end
 
 --==================================================
--- SAVE SETTINGS
+-- SCREEN GUI & STACK ROOT
 --==================================================
 
-local function saveSettings()
-    pcall(function()
-        if writefile then
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "EmoteMenu"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
 
-            local dataToSave = {
-                shortcuts = {},
-                settings = savedData.settings
-            }
+stackRootFrame.Name = "EmoteStackRoot"
+stackRootFrame.Size = UDim2.new(0, 10, 0, 10)
+stackRootFrame.Position = stackRootPos
+stackRootFrame.BackgroundTransparency = 1
+stackRootFrame.Active = false
+stackRootFrame.Parent = screenGui
 
-            for id, frame in pairs(shortcuts) do
+--==================================================
+-- SAVE DATA TO DISK
+--==================================================
 
-                local pos = frame.Position
+local toggleBtnRef = nil
 
-                dataToSave.shortcuts[tostring(id)] = {
-                    pos.X.Scale,
-                    pos.X.Offset,
-                    pos.Y.Scale,
-                    pos.Y.Offset
-                }
-            end
+local function saveAllData()
+	pcall(function()
+		if writefile then
+			local emotesToSave = {}
+			for _, emote in ipairs(savedEmotesList) do
+				table.insert(emotesToSave, {
+					id = emote.id,
+					name = emote.name,
+					defaultName = emote.defaultName or emote.name,
+					favorited = emote.favorited == true,
+					speed = emote.speed
+				})
+			end
 
-            writefile(
-                saveDataFileName,
-                HttpService:JSONEncode(dataToSave)
-            )
-        end
-    end)
+			local shortcutsToSave = {}
+			for id, frame in pairs(shortcuts) do
+				local pos = frame.Position
+				local meta = shortcutMeta[id]
+				shortcutsToSave[tostring(id)] = {
+					pos = {
+						pos.X.Scale,
+						pos.X.Offset,
+						pos.Y.Scale,
+						pos.Y.Offset
+					},
+					name = meta and meta.name or tostring(id),
+					defaultName = meta and meta.defaultName or (meta and meta.name) or tostring(id)
+				}
+			end
+
+			local tPos = savedData.togglePosition or {0, 20, 0, 20}
+			if toggleBtnRef then
+				local clampedToggle = clampFrameToScreen(toggleBtnRef, toggleBtnRef.Position, 0, screenGui.IgnoreGuiInset)
+				tPos = {
+					clampedToggle.X.Scale,
+					clampedToggle.X.Offset,
+					clampedToggle.Y.Scale,
+					clampedToggle.Y.Offset
+				}
+			end
+
+			local dataToSave = {
+				savedEmotes = emotesToSave,
+				shortcuts = shortcutsToSave,
+				stackPosition = {
+					stackRootPos.X.Scale,
+					stackRootPos.X.Offset,
+					stackRootPos.Y.Scale,
+					stackRootPos.Y.Offset
+				},
+				togglePosition = tPos,
+				settings = savedData.settings
+			}
+
+			writefile(
+				saveDataFileName,
+				HttpService:JSONEncode(dataToSave)
+			)
+		end
+	end)
 end
 
 --==================================================
@@ -218,243 +606,474 @@ end
 --==================================================
 
 local function makeDraggable(gui)
-    local dragging = false
-    local dragInput = nil
-    local dragStart = nil
-    local startPos = nil
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
 
-    gui.InputBegan:Connect(function(input)
-        if not isMenuDraggingEnabled then return end
+	gui.InputBegan:Connect(function(input)
+		if not isMenuDraggingEnabled then return end
 
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = gui.Position
-            dragInput = input
-        end
-    end)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = gui.Position
+			dragInput = input
+		end
+	end)
 
-    UserInputService.InputChanged:Connect(function(input)
-        if not dragging or input ~= dragInput then return end
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging or input ~= dragInput then return end
 
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-            local delta = input.Position - dragStart
-            gui.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
-        end
-    end)
+		if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+			local delta = input.Position - dragStart
+			gui.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
 
-    UserInputService.InputEnded:Connect(function(input)
-        if input == dragInput then
-            dragging = false
-            dragInput = nil
-        end
-    end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input == dragInput then
+			dragging = false
+			dragInput = nil
+		end
+	end)
 end
 
 --==================================================
--- MOBILE / PC SHORTCUT DRAG
+-- INSTANT STAR & SHORTCUT SYNC HELPERS
+--==================================================
+
+local function applyStarVisual(btn, frame, isFav)
+	if not btn or not frame then return end
+	if isFav then
+		btn.Text = "★"
+		btn.TextColor3 = Color3.fromRGB(255, 212, 55)
+		frame.BackgroundColor3 = Color3.fromRGB(58, 46, 18)
+	else
+		btn.Text = "☆"
+		btn.TextColor3 = Color3.fromRGB(165, 165, 185)
+		frame.BackgroundColor3 = Color3.fromRGB(32, 32, 44)
+	end
+end
+
+local function updateSingleEmoteVisuals(emoteId)
+	local numId = tonumber(emoteId)
+	if not numId then return end
+
+	local catPair = catalogStarButtons[numId]
+	if catPair then
+		applyStarVisual(catPair.btn, catPair.frame, isEmoteFavorited(numId))
+	end
+
+	local rowInfo = savedRowFrames[numId]
+	if rowInfo and rowInfo.starBtn and rowInfo.starFrame then
+		applyStarVisual(rowInfo.starBtn, rowInfo.starFrame, isEmoteFavorited(numId))
+	end
+
+	local scPair = savedShortcutButtons[numId]
+	if scPair then
+		local active = shortcuts[numId] ~= nil
+		scPair.btn.Text = active and "✓" or "+"
+		scPair.frame.BackgroundColor3 = active and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
+	end
+end
+
+local function refreshAllStarVisuals()
+	for id, pair in pairs(catalogStarButtons) do
+		applyStarVisual(pair.btn, pair.frame, isEmoteFavorited(id))
+	end
+	for id, rowInfo in pairs(savedRowFrames) do
+		if rowInfo.starBtn and rowInfo.starFrame then
+			applyStarVisual(rowInfo.starBtn, rowInfo.starFrame, isEmoteFavorited(id))
+		end
+	end
+	for id, pair in pairs(savedShortcutButtons) do
+		local active = shortcuts[id] ~= nil
+		pair.btn.Text = active and "✓" or "+"
+		pair.frame.BackgroundColor3 = active and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
+	end
+end
+
+--==================================================
+-- WHOLE-SHORTCUT TRANSPARENCY & BACKGROUND ENGINE
+--==================================================
+
+local function applyWholeShortcutTransparency(frame)
+	local alpha = math.clamp(tonumber(savedData.settings.shortcutTransparency) or 0, 0, 1)
+	local bgEnabled = savedData.settings.shortcutBackground ~= false
+
+	frame.BackgroundTransparency = bgEnabled and alpha or 1
+
+	local textBtn = frame:FindFirstChild("ShortcutButton")
+	if textBtn and textBtn:IsA("TextButton") then
+		textBtn.TextTransparency = alpha
+		local btnStroke = textBtn:FindFirstChildOfClass("UIStroke")
+		if btnStroke then
+			btnStroke.Transparency = alpha
+		end
+	end
+
+	local thumbImg = frame:FindFirstChild("ShortcutThumb")
+	if thumbImg and thumbImg:IsA("ImageLabel") then
+		thumbImg.ImageTransparency = alpha
+	end
+
+	local frameStroke = frame:FindFirstChildOfClass("UIStroke")
+	if frameStroke then
+		frameStroke.Transparency = alpha
+	end
+end
+
+local function refreshAllShortcutsTransparency()
+	for _, frame in pairs(shortcuts) do
+		applyWholeShortcutTransparency(frame)
+	end
+end
+
+--==================================================
+-- STACK & INDIVIDUAL SHORTCUT LAYOUT ENGINE
+--==================================================
+
+local function getShortcutDimensions()
+	local size = savedData.settings.size
+	if savedData.settings.displayMode == "thumbnail" then
+		return size, size
+	else
+		return math.floor(size * 2.8), size
+	end
+end
+
+local function applyShortcutAppearance(frame, emote)
+	local emoteId = tonumber(emote.id)
+	local savedEntry = emoteId and savedEmotesMap[emoteId]
+	local size = savedData.settings.size
+	local width, height = getShortcutDimensions()
+	local displayName = (savedEntry and savedEntry.name) or emote.name
+
+	frame.Size = UDim2.new(0, width, 0, height)
+
+	local textBtn = frame:FindFirstChild("ShortcutButton")
+	local thumbImg = frame:FindFirstChild("ShortcutThumb")
+
+	if savedData.settings.displayMode == "thumbnail" then
+		if textBtn then
+			textBtn.Text = ""
+		end
+
+		if not thumbImg then
+			thumbImg = Instance.new("ImageLabel")
+			thumbImg.Name = "ShortcutThumb"
+			thumbImg.Size = UDim2.new(1, 0, 1, 0)
+			thumbImg.BackgroundTransparency = 1
+			thumbImg.Image = "rbxthumb://type=Asset&id=" .. tostring(emote.id) .. "&w=150&h=150"
+			thumbImg.Parent = frame
+
+			local imgCorner = Instance.new("UICorner")
+			imgCorner.CornerRadius = UDim.new(0, 8)
+			imgCorner.Parent = thumbImg
+		else
+			thumbImg.Image = "rbxthumb://type=Asset&id=" .. tostring(emote.id) .. "&w=150&h=150"
+			thumbImg.Visible = true
+		end
+	else
+		if textBtn then
+			textBtn.TextSize = math.clamp(math.floor(size * 0.35), 9, 16)
+			textBtn.Text = displayName
+		end
+
+		if thumbImg then
+			thumbImg.Visible = false
+		end
+	end
+
+	applyWholeShortcutTransparency(frame)
+end
+
+local function refreshShortcutLayout()
+	local rowsPerLine = savedData.settings.stackRowsPerLine or 0
+	local spacing = savedData.settings.stackSpacing or 6
+	local width, height = getShortcutDimensions()
+
+	if rowsPerLine > 0 then
+		local stackIndex = 0
+		for _, emote in ipairs(savedEmotesList) do
+			local frame = shortcuts[emote.id]
+			if frame then
+				applyShortcutAppearance(frame, emote)
+
+				local col = math.floor(stackIndex / rowsPerLine)
+				local row = stackIndex % rowsPerLine
+
+				frame.Parent = stackRootFrame
+				frame.Position = UDim2.new(
+					0,
+					col * (width + spacing),
+					0,
+					row * (height + spacing)
+				)
+				stackIndex += 1
+			end
+		end
+
+		for id, frame in pairs(shortcuts) do
+			if not savedEmotesMap[id] then
+				local meta = shortcutMeta[id] or { id = id, name = tostring(id) }
+				applyShortcutAppearance(frame, meta)
+
+				local col = math.floor(stackIndex / rowsPerLine)
+				local row = stackIndex % rowsPerLine
+
+				frame.Parent = stackRootFrame
+				frame.Position = UDim2.new(
+					0,
+					col * (width + spacing),
+					0,
+					row * (height + spacing)
+				)
+				stackIndex += 1
+			end
+		end
+
+		stackRootFrame.Position = stackRootPos
+	else
+		for id, frame in pairs(shortcuts) do
+			local meta = shortcutMeta[id] or { id = id, name = tostring(id) }
+			applyShortcutAppearance(frame, meta)
+
+			frame.Parent = screenGui
+
+			local savedEntry = savedData.shortcuts[tostring(id)]
+			local posData = type(savedEntry) == "table" and (savedEntry.pos or savedEntry)
+			if type(posData) == "table" and #posData >= 4 then
+				frame.Position = UDim2.new(posData[1], posData[2], posData[3], posData[4])
+			elseif frame.Position == UDim2.new(0, 0, 0, 0) then
+				frame.Position = UDim2.new(0, 140, 0, 20)
+			end
+		end
+	end
+end
+
+--==================================================
+-- MOBILE / PC SHORTCUT & STACK DRAG
 --==================================================
 
 local function makeShortcutDraggable(frame, button, emote)
+	local dragging = false
+	local moved = false
+	local dragStart = nil
+	local startPos = nil
+	local isStackDrag = false
 
-    local dragging = false
-    local moved = false
+	local DRAG_THRESHOLD = 8
 
-    local dragStart = nil
-    local startPos = nil
+	local function beginDrag(input)
+		if savedData.settings.lockEmotePositions then
+			return
+		end
 
-    local DRAG_THRESHOLD = 8
+		if input.UserInputType ~= Enum.UserInputType.Touch
+		and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
 
-    local function beginDrag(input)
+		if activeDragTarget ~= nil then
+			return
+		end
 
-        if savedData.settings.lockEmotePositions then
-            return
-        end
+		isStackDrag = ((savedData.settings.stackRowsPerLine or 0) > 0) and (frame.Parent == stackRootFrame)
+		local target = isStackDrag and stackRootFrame or frame
 
-        if input.UserInputType ~= Enum.UserInputType.Touch
-        and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
-            return
-        end
+		activeDragTarget = target
+		activeDragInput = input
 
-        if activeShortcutDrag ~= nil then
-            return
-        end
+		dragging = true
+		moved = false
+		dragStart = input.Position
+		startPos = target.Position
+		isMenuDraggingEnabled = false
+	end
 
-        activeShortcutDrag = frame
-        activeShortcutInput = input
+	local function updateDrag(input)
+		if not dragging or input ~= activeDragInput or not dragStart then
+			return
+		end
 
-        dragging = true
-        moved = false
+		local target = isStackDrag and stackRootFrame or frame
+		local delta = input.Position - dragStart
 
-        dragStart = input.Position
-        startPos = frame.Position
+		if math.abs(delta.X) > DRAG_THRESHOLD or math.abs(delta.Y) > DRAG_THRESHOLD then
+			moved = true
+		end
 
-        isMenuDraggingEnabled = false
-    end
+		if moved then
+			local newPos = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+			target.Position = newPos
+			if isStackDrag then
+				stackRootPos = newPos
+			end
+		end
+	end
 
-    local function updateDrag(input)
+	local function endDrag(input)
+		if not dragging or input ~= activeDragInput then
+			return
+		end
 
-        if not dragging then
-            return
-        end
+		local wasMoved = moved
 
-        if input ~= activeShortcutInput then
-            return
-        end
+		dragging = false
+		moved = false
+		dragStart = nil
+		startPos = nil
+		activeDragInput = nil
+		activeDragTarget = nil
+		isMenuDraggingEnabled = true
 
-        if not dragStart then
-            return
-        end
+		if wasMoved then
+			if isStackDrag then
+				stackRootPos = stackRootFrame.Position
+			end
+			saveAllData()
+		end
+	end
 
-        local delta =
-            input.Position - dragStart
+	frame.InputBegan:Connect(beginDrag)
+	button.InputBegan:Connect(beginDrag)
 
-        if math.abs(delta.X) > DRAG_THRESHOLD
-        or math.abs(delta.Y) > DRAG_THRESHOLD then
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging or input ~= activeDragInput then
+			return
+		end
 
-            moved = true
-        end
+		if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseMovement then
+			updateDrag(input)
+		end
+	end)
 
-        if moved then
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeDragInput and (
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		) then
+			endDrag(input)
+		end
+	end)
 
-            frame.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
+	button.Activated:Connect(function()
+		if moved then
+			return
+		end
 
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
-        end
-    end
-
-    local function endDrag(input)
-
-        if not dragging then
-            return
-        end
-
-        if input ~= activeShortcutInput then
-            return
-        end
-
-        local wasMoved = moved
-
-        dragging = false
-        moved = false
-
-        dragStart = nil
-        startPos = nil
-
-        activeShortcutInput = nil
-        activeShortcutDrag = nil
-
-        isMenuDraggingEnabled = true
-
-        if wasMoved then
-            saveSettings()
-        end
-    end
-
-    frame.InputBegan:Connect(function(input)
-        beginDrag(input)
-    end)
-
-    button.InputBegan:Connect(function(input)
-        beginDrag(input)
-    end)
-
-    frame.InputChanged:Connect(function(input)
-
-        if input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseMovement then
-
-            if activeShortcutDrag == frame then
-                if input.UserInputType ==
-                    Enum.UserInputType.Touch then
-
-                    if activeShortcutInput == nil then
-                        activeShortcutInput = input
-                    end
-                end
-            end
-        end
-    end)
-
-    button.InputChanged:Connect(function(input)
-
-        if input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseMovement then
-
-            if activeShortcutDrag == frame then
-                if input.UserInputType ==
-                    Enum.UserInputType.Touch then
-
-                    if activeShortcutInput == nil then
-                        activeShortcutInput = input
-                    end
-                end
-            end
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-
-        if not dragging then
-            return
-        end
-
-        if input ~= activeShortcutInput then
-            return
-        end
-
-        if input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseMovement then
-
-            updateDrag(input)
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-
-        if input.UserInputType == Enum.UserInputType.Touch
-        or input.UserInputType == Enum.UserInputType.MouseButton1 then
-
-            endDrag(input)
-        end
-    end)
-
-    button.Activated:Connect(function()
-        if moved then
-            return
-        end
-
-        playEmoteById(emote.id)
-    end)
+		local targetId = tonumber(emote.id)
+		local liveEntry = targetId and savedEmotesMap[targetId]
+		playEmoteById((liveEntry and liveEntry.id) or targetId)
+	end)
 end
 
 --==================================================
--- SCREEN GUI
+-- INSTANT SHORTCUT CREATION & REMOVAL
 --==================================================
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "EmoteMenu"
-screenGui.ResetOnSpawn = false
-screenGui.Parent = playerGui
+local function createShortcutForEmote(emote, savedPos, saveToDisk)
+	local emoteId = tonumber(emote.id)
+	if not emoteId or shortcuts[emoteId] then
+		return
+	end
+
+	local savedEntry = savedEmotesMap[emoteId]
+	local normalizedEmote = {
+		id = emoteId,
+		name = (savedEntry and savedEntry.name) or emote.name or tostring(emoteId),
+		defaultName = (savedEntry and savedEntry.defaultName) or emote.defaultName or emote.name or tostring(emoteId)
+	}
+
+	local shortcutFrame = Instance.new("Frame")
+	shortcutFrame.Name = "Shortcut_" .. tostring(emoteId)
+
+	if savedPos and #savedPos >= 4 then
+		shortcutFrame.Position = UDim2.new(savedPos[1], savedPos[2], savedPos[3], savedPos[4])
+	else
+		shortcutFrame.Position = UDim2.new(0, 140, 0, 20)
+	end
+
+	shortcutFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+	shortcutFrame.BackgroundTransparency = savedData.settings.shortcutTransparency
+	shortcutFrame.BorderSizePixel = 0
+	shortcutFrame.Active = true
+	shortcutFrame.Parent = screenGui
+
+	local scCorner = Instance.new("UICorner")
+	scCorner.CornerRadius = UDim.new(0, 8)
+	scCorner.Parent = shortcutFrame
+
+	local scStroke = Instance.new("UIStroke")
+	scStroke.Thickness = 1.5
+	scStroke.Parent = shortcutFrame
+
+	local shortcutBtn = Instance.new("TextButton")
+	shortcutBtn.Name = "ShortcutButton"
+	shortcutBtn.Size = UDim2.new(1, 0, 1, 0)
+	shortcutBtn.BackgroundTransparency = 1
+	shortcutBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	shortcutBtn.Font = Enum.Font.GothamMedium
+	shortcutBtn.AutoButtonColor = false
+	shortcutBtn.Parent = shortcutFrame
+
+	addTextStroke(shortcutBtn)
+
+	shortcutMeta[emoteId] = normalizedEmote
+	shortcuts[emoteId] = shortcutFrame
+
+	applyShortcutAppearance(shortcutFrame, normalizedEmote)
+	makeShortcutDraggable(shortcutFrame, shortcutBtn, normalizedEmote)
+	refreshShortcutLayout()
+	updateSingleEmoteVisuals(emoteId)
+
+	if saveToDisk ~= false then
+		task.defer(saveAllData)
+	end
+end
+
+local function removeShortcutForEmote(emoteId, saveToDisk)
+	local numericId = tonumber(emoteId)
+	if not numericId then
+		return
+	end
+
+	if shortcuts[numericId] then
+		shortcuts[numericId]:Destroy()
+		shortcuts[numericId] = nil
+	end
+	shortcutMeta[numericId] = nil
+	savedData.shortcuts[tostring(numericId)] = nil
+	refreshShortcutLayout()
+	updateSingleEmoteVisuals(numericId)
+
+	if saveToDisk ~= false then
+		task.defer(saveAllData)
+	end
+end
 
 --==================================================
 -- MAIN FRAME
 --==================================================
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 280, 0, 430)
-mainFrame.Position = UDim2.new(0.5, -140, 0.5, -215)
+mainFrame.Size = UDim2.new(0, 280, 0, 440)
+mainFrame.Position = UDim2.new(0.5, -140, 0.5, -220)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -472,34 +1091,51 @@ mainStroke.Parent = mainFrame
 makeDraggable(mainFrame)
 
 --==================================================
--- BRAND-NEW FLOATING TOGGLE BUTTON (DESIGND FOR DELTA)
+-- FLOATING TOGGLE BUTTON (NO OUTLINE + SAVED + CLAMPED)
 --==================================================
 
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "NewToggleBtn"
 toggleBtn.Size = UDim2.new(0, 100, 0, 36)
-toggleBtn.Position = UDim2.new(0, 20, 0, 20)
+toggleBtn.Position = UDim2.new(
+	savedData.togglePosition[1] or 0,
+	savedData.togglePosition[2] or 20,
+	savedData.togglePosition[3] or 0,
+	savedData.togglePosition[4] or 20
+)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
-toggleBtn.Text = "Emotes"
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Text = tr("toggle_emotes")
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.TextSize = 14
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.Active = true
 toggleBtn.AutoButtonColor = false
+toggleBtn.ZIndex = 20
 toggleBtn.Parent = screenGui
+
+toggleBtnRef = toggleBtn
 
 local toggleCorner = Instance.new("UICorner")
 toggleCorner.CornerRadius = UDim.new(0, 8)
 toggleCorner.Parent = toggleBtn
 
-local toggleStroke = Instance.new("UIStroke")
-toggleStroke.Thickness = 1.5
-toggleStroke.Color = Color3.fromRGB(60, 60, 80)
-toggleStroke.Parent = toggleBtn
-
 addTextStroke(toggleBtn)
 
--- Dedicated Drag & Tap Handler for Mobile/Delta
+local function syncTogglePositionClamped(pos, persist)
+	local clamped = clampFrameToScreen(toggleBtn, pos, 0, screenGui.IgnoreGuiInset)
+	toggleBtn.Position = clamped
+	savedData.togglePosition = {
+		clamped.X.Scale,
+		clamped.X.Offset,
+		clamped.Y.Scale,
+		clamped.Y.Offset
+	}
+	if persist then
+		task.defer(saveAllData)
+	end
+end
+
 local toggleDragging = false
 local toggleMoved = false
 local toggleStartPos = nil
@@ -507,119 +1143,126 @@ local toggleDragStart = nil
 local activeToggleInput = nil
 
 toggleBtn.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        toggleDragging = true
-        toggleMoved = false
-        activeToggleInput = input
-        toggleDragStart = input.Position
-        toggleStartPos = toggleBtn.Position
-    end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		toggleDragging = true
+		toggleMoved = false
+		activeToggleInput = input
+		toggleDragStart = input.Position
+		toggleStartPos = toggleBtn.Position
+	end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-    if not toggleDragging or input ~= activeToggleInput then return end
+	if not toggleDragging or input ~= activeToggleInput then return end
 
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        local delta = input.Position - toggleDragStart
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local delta = input.Position - toggleDragStart
 
-        if math.abs(delta.X) > 6 or math.abs(delta.Y) > 6 then
-            toggleMoved = true
-        end
+		if math.abs(delta.X) > 6 or math.abs(delta.Y) > 6 then
+			toggleMoved = true
+		end
 
-        if toggleMoved then
-            toggleBtn.Position = UDim2.new(
-                toggleStartPos.X.Scale,
-                toggleStartPos.X.Offset + delta.X,
-                toggleStartPos.Y.Scale,
-                toggleStartPos.Y.Offset + delta.Y
-            )
-        end
-    end
+		if toggleMoved then
+			local rawPos = UDim2.new(
+				toggleStartPos.X.Scale,
+				toggleStartPos.X.Offset + delta.X,
+				toggleStartPos.Y.Scale,
+				toggleStartPos.Y.Offset + delta.Y
+			)
+			syncTogglePositionClamped(rawPos, false)
+		end
+	end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-    if input == activeToggleInput then
-        toggleDragging = false
-        activeToggleInput = nil
+	if input == activeToggleInput then
+		local wasMoved = toggleMoved
+		toggleDragging = false
+		activeToggleInput = nil
 
-        -- If it wasn't dragged, toggle the menu
-        if not toggleMoved then
-            mainFrame.Visible = not mainFrame.Visible
-        end
-    end
+		if wasMoved then
+			syncTogglePositionClamped(toggleBtn.Position, true)
+		else
+			mainFrame.Visible = not mainFrame.Visible
+		end
+	end
+end)
+
+task.defer(function()
+	syncTogglePositionClamped(toggleBtn.Position, false)
 end)
 
 --==================================================
--- RAINBOW OUTLINE
+-- MENU, SHORTCUT & SLIDER OUTLINE COLORS
 --==================================================
+
+local function resolveEmoteBorderColor(rainbowColor)
+	local key = savedData.settings.emoteBorderColor
+	if key == "rainbow" then
+		return rainbowColor
+	elseif key == "custom" then
+		return getCustomRgbColor()
+	end
+	local preset = getBorderPresetByKey(key)
+	return preset.color or Color3.fromRGB(255, 255, 255)
+end
+
+local function applyAllSliderAccentColors(color)
+	for _, sliderApi in ipairs(allCircleSliders) do
+		if sliderApi and sliderApi.setAccentColor then
+			sliderApi.setAccentColor(color)
+		end
+	end
+end
+
+local function applyEmoteBorderColorNow(rainbowColor)
+	local targetColor = resolveEmoteBorderColor(rainbowColor)
+	for _, frame in pairs(shortcuts) do
+		local stroke = frame:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Color = targetColor
+		end
+	end
+	applyAllSliderAccentColors(targetColor)
+end
 
 RunService.RenderStepped:Connect(function()
+	local rainbowColor = Color3.fromHSV(
+		(tick() % 5) / 5,
+		0.8,
+		1
+	)
 
-    if savedData.settings.rainbowOutline then
+	if savedData.settings.rainbowOutline then
+		mainStroke.Color = rainbowColor
+	else
+		mainStroke.Color = Color3.fromRGB(255, 255, 255)
+	end
 
-        local rainbowColor =
-            Color3.fromHSV(
-                (tick() % 5) / 5,
-                0.8,
-                1
-            )
-
-        mainStroke.Color = rainbowColor
-
-        for _, frame in pairs(shortcuts) do
-
-            local stroke =
-                frame:FindFirstChildOfClass("UIStroke")
-
-            if stroke then
-                stroke.Color = rainbowColor
-            end
-        end
-
-    else
-
-        mainStroke.Color =
-            Color3.fromRGB(255, 255, 255)
-
-        for _, frame in pairs(shortcuts) do
-
-            local stroke =
-                frame:FindFirstChildOfClass("UIStroke")
-
-            if stroke then
-                stroke.Color =
-                    Color3.fromRGB(255, 255, 255)
-            end
-        end
-    end
+	applyEmoteBorderColorNow(rainbowColor)
 end)
 
 --==================================================
--- TITLE
+-- TITLE & TOP BAR BUTTONS
 --==================================================
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, 0, 0, 35)
+titleLabel.Size = UDim2.new(1, -100, 0, 35)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Emote Menu"
-titleLabel.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
+titleLabel.Text = tr("title_menu")
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 titleLabel.TextSize = 15
 titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = mainFrame
 
 addTextStroke(titleLabel)
 
---==================================================
--- CLOSE BUTTON
---==================================================
-
 local closeBtnFrame = Instance.new("Frame")
 closeBtnFrame.Size = UDim2.new(0, 26, 0, 26)
-closeBtnFrame.Position =
-    UDim2.new(1, -33, 0, 5)
-closeBtnFrame.BackgroundColor3 =
-    Color3.fromRGB(30, 30, 40)
+closeBtnFrame.Position = UDim2.new(1, -33, 0, 5)
+closeBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 closeBtnFrame.Parent = mainFrame
 
 local closeCorner = Instance.new("UICorner")
@@ -627,8 +1270,7 @@ closeCorner.CornerRadius = UDim.new(0, 6)
 closeCorner.Parent = closeBtnFrame
 
 local closeStroke = Instance.new("UIStroke")
-closeStroke.Color =
-    Color3.fromRGB(60, 60, 80)
+closeStroke.Color = Color3.fromRGB(60, 60, 80)
 closeStroke.Thickness = 1
 closeStroke.Parent = closeBtnFrame
 
@@ -636,8 +1278,7 @@ local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(1, 0, 1, 0)
 closeBtn.BackgroundTransparency = 1
 closeBtn.Text = "X"
-closeBtn.TextColor3 =
-    Color3.fromRGB(255, 100, 100)
+closeBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
 closeBtn.TextSize = 13
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = closeBtnFrame
@@ -645,19 +1286,13 @@ closeBtn.Parent = closeBtnFrame
 addTextStroke(closeBtn)
 
 closeBtn.Activated:Connect(function()
-    screenGui:Destroy()
+	screenGui:Destroy()
 end)
-
---==================================================
--- SETTINGS BUTTON
---==================================================
 
 local settingsBtnFrame = Instance.new("Frame")
 settingsBtnFrame.Size = UDim2.new(0, 26, 0, 26)
-settingsBtnFrame.Position =
-    UDim2.new(1, -65, 0, 5)
-settingsBtnFrame.BackgroundColor3 =
-    Color3.fromRGB(30, 30, 40)
+settingsBtnFrame.Position = UDim2.new(1, -65, 0, 5)
+settingsBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 settingsBtnFrame.Parent = mainFrame
 
 local settingsCorner = Instance.new("UICorner")
@@ -665,8 +1300,7 @@ settingsCorner.CornerRadius = UDim.new(0, 6)
 settingsCorner.Parent = settingsBtnFrame
 
 local settingsStroke = Instance.new("UIStroke")
-settingsStroke.Color =
-    Color3.fromRGB(60, 60, 80)
+settingsStroke.Color = Color3.fromRGB(60, 60, 80)
 settingsStroke.Thickness = 1
 settingsStroke.Parent = settingsBtnFrame
 
@@ -674,8 +1308,7 @@ local settingsBtn = Instance.new("TextButton")
 settingsBtn.Size = UDim2.new(1, 0, 1, 0)
 settingsBtn.BackgroundTransparency = 1
 settingsBtn.Text = "⚙"
-settingsBtn.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
+settingsBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
 settingsBtn.TextSize = 14
 settingsBtn.Font = Enum.Font.GothamBold
 settingsBtn.Parent = settingsBtnFrame
@@ -683,30 +1316,84 @@ settingsBtn.Parent = settingsBtnFrame
 addTextStroke(settingsBtn)
 
 --==================================================
--- EMOTES TAB
+-- EMOTES CONTAINER (SAVED TAB + CATALOG TAB)
+--==================================================
+
+local emotesMainContainer = Instance.new("Frame")
+emotesMainContainer.Size = UDim2.new(1, 0, 1, -35)
+emotesMainContainer.Position = UDim2.new(0, 0, 0, 35)
+emotesMainContainer.BackgroundTransparency = 1
+emotesMainContainer.Parent = mainFrame
+
+local subTabBar = Instance.new("Frame")
+subTabBar.Size = UDim2.new(1, -20, 0, 28)
+subTabBar.Position = UDim2.new(0, 10, 0, 2)
+subTabBar.BackgroundColor3 = Color3.fromRGB(20, 20, 27)
+subTabBar.BorderSizePixel = 0
+subTabBar.Parent = emotesMainContainer
+
+local subTabBarCorner = Instance.new("UICorner")
+subTabBarCorner.CornerRadius = UDim.new(0, 7)
+subTabBarCorner.Parent = subTabBar
+
+local subTabBarStroke = Instance.new("UIStroke")
+subTabBarStroke.Color = Color3.fromRGB(45, 45, 62)
+subTabBarStroke.Thickness = 1
+subTabBarStroke.Parent = subTabBar
+
+local savedTabBtn = Instance.new("TextButton")
+savedTabBtn.Size = UDim2.new(0.5, -3, 1, -4)
+savedTabBtn.Position = UDim2.new(0, 2, 0, 2)
+savedTabBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 68)
+savedTabBtn.Text = tr("tab_saved")
+savedTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+savedTabBtn.TextSize = 12
+savedTabBtn.Font = Enum.Font.GothamBold
+savedTabBtn.BorderSizePixel = 0
+savedTabBtn.Parent = subTabBar
+
+local savedTabBtnCorner = Instance.new("UICorner")
+savedTabBtnCorner.CornerRadius = UDim.new(0, 6)
+savedTabBtnCorner.Parent = savedTabBtn
+
+addTextStroke(savedTabBtn)
+
+local catalogTabBtn = Instance.new("TextButton")
+catalogTabBtn.Size = UDim2.new(0.5, -3, 1, -4)
+catalogTabBtn.Position = UDim2.new(0.5, 1, 0, 2)
+catalogTabBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+catalogTabBtn.Text = tr("tab_catalog")
+catalogTabBtn.TextColor3 = Color3.fromRGB(175, 175, 195)
+catalogTabBtn.TextSize = 12
+catalogTabBtn.Font = Enum.Font.GothamBold
+catalogTabBtn.BorderSizePixel = 0
+catalogTabBtn.Parent = subTabBar
+
+local catalogTabBtnCorner = Instance.new("UICorner")
+catalogTabBtnCorner.CornerRadius = UDim.new(0, 6)
+catalogTabBtnCorner.Parent = catalogTabBtn
+
+addTextStroke(catalogTabBtn)
+
+--==================================================
+-- SAVED EMOTES TAB
 --==================================================
 
 local emotesTab = Instance.new("Frame")
-emotesTab.Size =
-    UDim2.new(1, 0, 1, -35)
-emotesTab.Position =
-    UDim2.new(0, 0, 0, 35)
+emotesTab.Size = UDim2.new(1, 0, 1, -34)
+emotesTab.Position = UDim2.new(0, 0, 0, 34)
 emotesTab.BackgroundTransparency = 1
-emotesTab.Parent = mainFrame
+emotesTab.Visible = true
+emotesTab.Parent = emotesMainContainer
 
 local searchBox = Instance.new("TextBox")
-searchBox.Size =
-    UDim2.new(1, -20, 0, 32)
-searchBox.Position =
-    UDim2.new(0, 10, 0, 3)
-searchBox.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-searchBox.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
+searchBox.Size = UDim2.new(1, -20, 0, 32)
+searchBox.Position = UDim2.new(0, 10, 0, 2)
+searchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 searchBox.Text = ""
-searchBox.PlaceholderText = "Search"
-searchBox.PlaceholderColor3 =
-    Color3.fromRGB(130, 130, 150)
+searchBox.PlaceholderText = tr("search_saved_placeholder")
+searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
 searchBox.TextSize = 13
 searchBox.Font = Enum.Font.Gotham
 searchBox.ClearTextOnFocus = false
@@ -719,1173 +1406,1839 @@ searchCorner.CornerRadius = UDim.new(0, 8)
 searchCorner.Parent = searchBox
 
 local searchStroke = Instance.new("UIStroke")
-searchStroke.Color =
-    Color3.fromRGB(45, 45, 60)
+searchStroke.Color = Color3.fromRGB(45, 45, 60)
 searchStroke.Thickness = 1
 searchStroke.Parent = searchBox
 
 local scrollFrame = Instance.new("ScrollingFrame")
-scrollFrame.Size =
-    UDim2.new(1, -12, 1, -43)
-scrollFrame.Position =
-    UDim2.new(0, 6, 0, 40)
-scrollFrame.CanvasSize =
-    UDim2.new(0, 0, 0, 0)
+scrollFrame.Size = UDim2.new(1, -12, 1, -40)
+scrollFrame.Position = UDim2.new(0, 6, 0, 38)
+scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
 scrollFrame.ScrollBarThickness = 4
-scrollFrame.ScrollBarImageColor3 =
-    Color3.fromRGB(70, 70, 90)
+scrollFrame.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
 scrollFrame.BackgroundTransparency = 1
 scrollFrame.Parent = emotesTab
 
 local layout = Instance.new("UIListLayout")
 layout.Padding = UDim.new(0, 5)
-layout.SortOrder =
-    Enum.SortOrder.LayoutOrder
+layout.SortOrder = Enum.SortOrder.LayoutOrder
 layout.Parent = scrollFrame
 
-layout:GetPropertyChangedSignal(
-    "AbsoluteContentSize"
-):Connect(function()
-
-    scrollFrame.CanvasSize =
-        UDim2.new(
-            0,
-            0,
-            0,
-            layout.AbsoluteContentSize.Y
-        )
+layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
 end)
+
+--==================================================
+-- CATALOG SEARCH TAB + INSTANT EMOTE ID BOX
+--==================================================
+
+local catalogTab = Instance.new("Frame")
+catalogTab.Size = UDim2.new(1, 0, 1, -34)
+catalogTab.Position = UDim2.new(0, 0, 0, 34)
+catalogTab.BackgroundTransparency = 1
+catalogTab.Visible = false
+catalogTab.Parent = emotesMainContainer
+
+local catalogSearchBox = Instance.new("TextBox")
+catalogSearchBox.Size = UDim2.new(1, -20, 0, 30)
+catalogSearchBox.Position = UDim2.new(0, 10, 0, 2)
+catalogSearchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+catalogSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+catalogSearchBox.Text = ""
+catalogSearchBox.PlaceholderText = tr("search_catalog_placeholder")
+catalogSearchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+catalogSearchBox.TextSize = 12
+catalogSearchBox.Font = Enum.Font.Gotham
+catalogSearchBox.ClearTextOnFocus = false
+catalogSearchBox.Parent = catalogTab
+
+addTextStroke(catalogSearchBox)
+
+local catalogSearchCorner = Instance.new("UICorner")
+catalogSearchCorner.CornerRadius = UDim.new(0, 8)
+catalogSearchCorner.Parent = catalogSearchBox
+
+local catalogSearchStroke = Instance.new("UIStroke")
+catalogSearchStroke.Color = Color3.fromRGB(45, 45, 60)
+catalogSearchStroke.Thickness = 1
+catalogSearchStroke.Parent = catalogSearchBox
+
+local instantIdBox = Instance.new("TextBox")
+instantIdBox.Size = UDim2.new(1, -20, 0, 28)
+instantIdBox.Position = UDim2.new(0, 10, 0, 36)
+instantIdBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+instantIdBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+instantIdBox.Text = ""
+instantIdBox.PlaceholderText = tr("id_box_placeholder")
+instantIdBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+instantIdBox.TextSize = 12
+instantIdBox.Font = Enum.Font.Gotham
+instantIdBox.ClearTextOnFocus = false
+instantIdBox.Parent = catalogTab
+
+addTextStroke(instantIdBox)
+
+local instantIdCorner = Instance.new("UICorner")
+instantIdCorner.CornerRadius = UDim.new(0, 8)
+instantIdCorner.Parent = instantIdBox
+
+local instantIdStroke = Instance.new("UIStroke")
+instantIdStroke.Color = Color3.fromRGB(55, 55, 78)
+instantIdStroke.Thickness = 1
+instantIdStroke.Parent = instantIdBox
+
+local catalogStatusLabel = Instance.new("TextLabel")
+catalogStatusLabel.Size = UDim2.new(1, -20, 0, 16)
+catalogStatusLabel.Position = UDim2.new(0, 10, 0, 66)
+catalogStatusLabel.BackgroundTransparency = 1
+catalogStatusLabel.Text = tr("catalog_idle")
+catalogStatusLabel.TextColor3 = Color3.fromRGB(165, 165, 190)
+catalogStatusLabel.TextSize = 11
+catalogStatusLabel.Font = Enum.Font.GothamMedium
+catalogStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+catalogStatusLabel.Parent = catalogTab
+
+addTextStroke(catalogStatusLabel)
+
+local catalogScrollFrame = Instance.new("ScrollingFrame")
+catalogScrollFrame.Size = UDim2.new(1, -12, 1, -85)
+catalogScrollFrame.Position = UDim2.new(0, 6, 0, 83)
+catalogScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+catalogScrollFrame.ScrollBarThickness = 4
+catalogScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
+catalogScrollFrame.BackgroundTransparency = 1
+catalogScrollFrame.Parent = catalogTab
+
+local catalogLayout = Instance.new("UIListLayout")
+catalogLayout.Padding = UDim.new(0, 5)
+catalogLayout.SortOrder = Enum.SortOrder.LayoutOrder
+catalogLayout.Parent = catalogScrollFrame
+
+catalogLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	catalogScrollFrame.CanvasSize = UDim2.new(0, 0, 0, catalogLayout.AbsoluteContentSize.Y + 8)
+end)
+
+--==================================================
+-- CIRCLE-ONLY + LINE + NUMBER INPUT SLIDER FACTORY
+--==================================================
+
+local activeCircleSlider = nil
+
+UserInputService.InputChanged:Connect(function(input)
+	if not activeCircleSlider then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	activeCircleSlider.updateFromX(input.Position.X)
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if activeCircleSlider and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		local finishedSlider = activeCircleSlider
+		activeCircleSlider = nil
+		isMenuDraggingEnabled = true
+		if finishedSlider.onCommit then
+			finishedSlider.onCommit(finishedSlider.getValue())
+		end
+	end
+end)
+
+local function createCircleLineSlider(parent, opts)
+	local minVal = opts.min
+	local maxVal = opts.max
+	local step = opts.step or 1
+	local isFloat = opts.isFloat == true
+	local decimals = opts.decimals or 2
+	local valueBoxWidth = opts.boxWidth or 54
+	local height = opts.height or 38
+
+	local row = Instance.new("Frame")
+	row.Size = opts.size or UDim2.new(1, -28, 0, height)
+	row.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+	row.LayoutOrder = opts.layoutOrder or 1
+	row.Parent = parent
+
+	local rowCorner = Instance.new("UICorner")
+	rowCorner.CornerRadius = UDim.new(0, 8)
+	rowCorner.Parent = row
+
+	local rowStroke = Instance.new("UIStroke")
+	rowStroke.Color = Color3.fromRGB(45, 45, 60)
+	rowStroke.Thickness = 1
+	rowStroke.Parent = row
+
+	local topLabel = Instance.new("TextLabel")
+	topLabel.Size = UDim2.new(1, -(valueBoxWidth + 16), 0, 15)
+	topLabel.Position = UDim2.new(0, 8, 0, 2)
+	topLabel.BackgroundTransparency = 1
+	topLabel.Text = opts.labelText or ""
+	topLabel.TextColor3 = Color3.fromRGB(215, 220, 240)
+	topLabel.TextSize = 11
+	topLabel.Font = Enum.Font.GothamMedium
+	topLabel.TextXAlignment = Enum.TextXAlignment.Left
+	topLabel.Parent = row
+	addTextStroke(topLabel)
+
+	-- Track area (line + circle knob)
+	local trackArea = Instance.new("Frame")
+	trackArea.Size = UDim2.new(1, -(valueBoxWidth + 24), 0, 18)
+	trackArea.Position = UDim2.new(0, 10, 0, 18)
+	trackArea.BackgroundTransparency = 1
+	trackArea.Active = false
+	trackArea.Parent = row
+
+	local lineTrack = Instance.new("Frame")
+	lineTrack.Size = UDim2.new(1, 0, 0, 3)
+	lineTrack.Position = UDim2.new(0, 0, 0.5, -1.5)
+	lineTrack.BackgroundColor3 = Color3.fromRGB(62, 66, 92)
+	lineTrack.BorderSizePixel = 0
+	lineTrack.Active = false
+	lineTrack.Parent = trackArea
+
+	local lineCorner = Instance.new("UICorner")
+	lineCorner.CornerRadius = UDim.new(1, 0)
+	lineCorner.Parent = lineTrack
+
+	local initialColor = resolveEmoteBorderColor(Color3.fromHSV((tick() % 5) / 5, 0.8, 1))
+
+	local activeLine = Instance.new("Frame")
+	activeLine.Size = UDim2.new(0, 0, 1, 0)
+	activeLine.Position = UDim2.new(0, 0, 0, 0)
+	activeLine.BackgroundColor3 = initialColor
+	activeLine.BorderSizePixel = 0
+	activeLine.Active = false
+	activeLine.Parent = lineTrack
+
+	local activeLineCorner = Instance.new("UICorner")
+	activeLineCorner.CornerRadius = UDim.new(1, 0)
+	activeLineCorner.Parent = activeLine
+
+	-- Circle knob (ONLY this circle can be grabbed/dragged)
+	local knobSize = 14
+	local circleKnob = Instance.new("TextButton")
+	circleKnob.Name = "CircleKnob"
+	circleKnob.Size = UDim2.new(0, knobSize, 0, knobSize)
+	circleKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+	circleKnob.Position = UDim2.new(0, 0, 0.5, 0)
+	circleKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	circleKnob.Text = ""
+	circleKnob.AutoButtonColor = false
+	circleKnob.Active = true
+	circleKnob.ZIndex = 3
+	circleKnob.Parent = trackArea
+
+	local circleCorner = Instance.new("UICorner")
+	circleCorner.CornerRadius = UDim.new(1, 0)
+	circleCorner.Parent = circleKnob
+
+	local circleStroke = Instance.new("UIStroke")
+	circleStroke.Color = initialColor
+	circleStroke.Thickness = 2
+	circleStroke.Parent = circleKnob
+
+	-- Numeric value input box
+	local valueBoxHolder = Instance.new("Frame")
+	valueBoxHolder.Size = UDim2.new(0, valueBoxWidth, 0, 26)
+	valueBoxHolder.Position = UDim2.new(1, -(valueBoxWidth + 6), 0.5, -13)
+	valueBoxHolder.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
+	valueBoxHolder.Parent = row
+
+	local boxCorner = Instance.new("UICorner")
+	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.Parent = valueBoxHolder
+
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.fromRGB(62, 64, 88)
+	boxStroke.Thickness = 1
+	boxStroke.Parent = valueBoxHolder
+
+	local valueBox = Instance.new("TextBox")
+	valueBox.Size = UDim2.new(1, -4, 1, 0)
+	valueBox.Position = UDim2.new(0, 2, 0, 0)
+	valueBox.BackgroundTransparency = 1
+	valueBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+	valueBox.Text = ""
+	valueBox.TextSize = 11
+	valueBox.Font = Enum.Font.GothamBold
+	valueBox.ClearTextOnFocus = false
+	valueBox.Parent = valueBoxHolder
+	addTextStroke(valueBox)
+
+	local currentVal = math.clamp(opts.initial or minVal, minVal, maxVal)
+	local updatingBoxText = false
+
+	local function snapAndClamp(val)
+		local clamped = math.clamp(tonumber(val) or minVal, minVal, maxVal)
+		if step and step > 0 then
+			local snapped = minVal + math.floor(((clamped - minVal) / step) + 0.5) * step
+			clamped = math.clamp(snapped, minVal, maxVal)
+		end
+		if isFloat then
+			local mult = 10 ^ decimals
+			clamped = math.floor(clamped * mult + 0.5) / mult
+		else
+			clamped = math.floor(clamped + 0.5)
+		end
+		return math.clamp(clamped, minVal, maxVal)
+	end
+
+	local function formatDisplayValue(val)
+		if opts.formatBox then
+			return opts.formatBox(val)
+		end
+		if isFloat then
+			return string.format("%." .. tostring(decimals) .. "f", val)
+		end
+		return tostring(math.floor(val + 0.5))
+	end
+
+	local function syncVisuals(updateBox)
+		local span = maxVal - minVal
+		local alpha = (span > 0) and math.clamp((currentVal - minVal) / span, 0, 1) or 0
+		activeLine.Size = UDim2.new(alpha, 0, 1, 0)
+		circleKnob.Position = UDim2.new(alpha, 0, 0.5, 0)
+
+		if updateBox and not updatingBoxText then
+			updatingBoxText = true
+			valueBox.Text = formatDisplayValue(currentVal)
+			updatingBoxText = false
+		end
+	end
+
+	local api = {}
+
+	function api.setAccentColor(color)
+		activeLine.BackgroundColor3 = color
+		circleStroke.Color = color
+	end
+
+	function api.getValue()
+		return currentVal
+	end
+
+	function api.setValue(newVal, triggerChange, triggerCommit, updateBox)
+		local snapped = snapAndClamp(newVal)
+		local changed = (snapped ~= currentVal)
+		currentVal = snapped
+		syncVisuals(updateBox ~= false)
+		if changed and opts.onChange and triggerChange ~= false then
+			opts.onChange(currentVal)
+		end
+		if triggerCommit and opts.onCommit then
+			opts.onCommit(currentVal)
+		end
+	end
+
+	function api.setLabel(txt)
+		topLabel.Text = txt
+	end
+
+	function api.updateFromX(screenX)
+		local width = trackArea.AbsoluteSize.X
+		if width <= 0 then
+			return
+		end
+		local alpha = math.clamp((screenX - trackArea.AbsolutePosition.X) / width, 0, 1)
+		local rawVal = minVal + alpha * (maxVal - minVal)
+		api.setValue(rawVal, true, false, true)
+	end
+
+	circleKnob.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if not activeCircleSlider then
+				activeCircleSlider = api
+				isMenuDraggingEnabled = false
+				api.updateFromX(input.Position.X)
+			end
+		end
+	end)
+
+	local function applyTypedNumber(commitNow)
+		if updatingBoxText then
+			return
+		end
+		local numStr = string.match(tostring(valueBox.Text or ""), "%-?%d+%.?%d*")
+		local parsed = tonumber(numStr)
+		if parsed ~= nil then
+			if opts.parseBox then
+				parsed = opts.parseBox(parsed)
+			end
+			api.setValue(parsed, true, commitNow, true)
+		elseif commitNow then
+			updatingBoxText = true
+			valueBox.Text = formatDisplayValue(currentVal)
+			updatingBoxText = false
+		end
+	end
+
+	valueBox:GetPropertyChangedSignal("Text"):Connect(function()
+		applyTypedNumber(false)
+	end)
+
+	valueBox.FocusLost:Connect(function()
+		applyTypedNumber(true)
+	end)
+
+	syncVisuals(true)
+	table.insert(allCircleSliders, api)
+	return api, row
+end
 
 --==================================================
 -- SETTINGS TAB
 --==================================================
 
-local settingsTab = Instance.new("Frame")
-settingsTab.Size =
-    UDim2.new(1, 0, 1, -35)
-settingsTab.Position =
-    UDim2.new(0, 0, 0, 35)
+local settingsTab = Instance.new("ScrollingFrame")
+settingsTab.Size = UDim2.new(1, 0, 1, -35)
+settingsTab.Position = UDim2.new(0, 0, 0, 35)
+settingsTab.CanvasSize = UDim2.new(0, 0, 0, 0)
+settingsTab.ScrollBarThickness = 4
+settingsTab.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
 settingsTab.BackgroundTransparency = 1
 settingsTab.Visible = false
 settingsTab.Parent = mainFrame
 
 local settingsLayout = Instance.new("UIListLayout")
-settingsLayout.Padding = UDim.new(0, 10)
-settingsLayout.HorizontalAlignment =
-    Enum.HorizontalAlignment.Center
-settingsLayout.SortOrder =
-    Enum.SortOrder.LayoutOrder
+settingsLayout.Padding = UDim.new(0, 8)
+settingsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
 settingsLayout.Parent = settingsTab
 
+settingsLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	settingsTab.CanvasSize = UDim2.new(0, 0, 0, settingsLayout.AbsoluteContentSize.Y + 16)
+end)
+
 local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 10)
+padding.PaddingTop = UDim.new(0, 8)
+padding.PaddingBottom = UDim.new(0, 8)
 padding.Parent = settingsTab
 
---==================================================
--- DISPLAY MODE
---==================================================
+local function createSectionHeader(titleKey, order)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -28, 0, 16)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = tr(titleKey)
+	lbl.TextColor3 = Color3.fromRGB(150, 155, 185)
+	lbl.TextSize = 11
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.LayoutOrder = order
+	lbl.Parent = settingsTab
+	addTextStroke(lbl)
+	return lbl
+end
 
-local modeLabel = Instance.new("TextLabel")
-modeLabel.Size =
-    UDim2.new(1, -30, 0, 18)
-modeLabel.BackgroundTransparency = 1
-modeLabel.Text = "Shortcut Display Mode:"
-modeLabel.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
-modeLabel.TextSize = 12
-modeLabel.Font = Enum.Font.GothamSemibold
-modeLabel.TextXAlignment =
-    Enum.TextXAlignment.Left
-modeLabel.Parent = settingsTab
+local function createSettingButton(defaultText, order)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1, -28, 0, 32)
+	frame.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+	frame.LayoutOrder = order
+	frame.Parent = settingsTab
 
-addTextStroke(modeLabel)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = frame
 
-local modeToggleBtnFrame = Instance.new("Frame")
-modeToggleBtnFrame.Size =
-    UDim2.new(1, -30, 0, 32)
-modeToggleBtnFrame.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-modeToggleBtnFrame.Parent = settingsTab
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(45, 45, 60)
+	stroke.Thickness = 1
+	stroke.Parent = frame
 
-local modeCorner = Instance.new("UICorner")
-modeCorner.CornerRadius = UDim.new(0, 8)
-modeCorner.Parent = modeToggleBtnFrame
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 1, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = defaultText or ""
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 12
+	btn.Font = Enum.Font.GothamMedium
+	btn.Parent = frame
 
-local modeStroke = Instance.new("UIStroke")
-modeStroke.Color =
-    Color3.fromRGB(45, 45, 60)
-modeStroke.Thickness = 1
-modeStroke.Parent = modeToggleBtnFrame
+	addTextStroke(btn)
+	return btn, stroke, frame
+end
 
-local modeToggleBtn = Instance.new("TextButton")
-modeToggleBtn.Size =
-    UDim2.new(1, 0, 1, 0)
-modeToggleBtn.BackgroundTransparency = 1
-modeToggleBtn.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
-modeToggleBtn.TextSize = 13
-modeToggleBtn.Font = Enum.Font.GothamMedium
-modeToggleBtn.Parent = modeToggleBtnFrame
+local secShortcutsLbl = createSectionHeader("sec_shortcuts", 1)
+local modeToggleBtn = createSettingButton("", 2)
 
-addTextStroke(modeToggleBtn)
+local sizeSlider = createCircleLineSlider(settingsTab, {
+	layoutOrder = 3,
+	min = 24,
+	max = 80,
+	step = 1,
+	initial = savedData.settings.size,
+	labelText = tr("size_label"),
+	onChange = function(val)
+		savedData.settings.size = val
+		refreshShortcutLayout()
+	end,
+	onCommit = function()
+		task.defer(saveAllData)
+	end
+})
 
---==================================================
--- SIZE SLIDER
---==================================================
+local transSlider = createCircleLineSlider(settingsTab, {
+	layoutOrder = 4,
+	min = 0,
+	max = 100,
+	step = 1,
+	initial = math.floor((tonumber(savedData.settings.shortcutTransparency) or 0) * 100 + 0.5),
+	labelText = tr("trans_label"),
+	onChange = function(pct)
+		savedData.settings.shortcutTransparency = math.clamp(pct / 100, 0, 1)
+		refreshAllShortcutsTransparency()
+	end,
+	onCommit = function()
+		task.defer(saveAllData)
+	end
+})
 
-local sizeLabel = Instance.new("TextLabel")
-sizeLabel.Size =
-    UDim2.new(1, -30, 0, 18)
-sizeLabel.BackgroundTransparency = 1
-sizeLabel.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
-sizeLabel.TextSize = 12
-sizeLabel.Font = Enum.Font.GothamSemibold
-sizeLabel.TextXAlignment =
-    Enum.TextXAlignment.Left
-sizeLabel.Parent = settingsTab
+local bgToggleBtn = createSettingButton("", 5)
+local borderDropdownBtn, borderDropdownStroke = createSettingButton("", 6)
 
-addTextStroke(sizeLabel)
+-- Expandable Border Color Dropdown Container (Options + Custom 3 RGB TextBoxes right under "Custom")
+local borderDropdownContainer = Instance.new("Frame")
+borderDropdownContainer.Size = UDim2.new(1, -28, 0, (#BORDER_PRESETS * 26) + 36)
+borderDropdownContainer.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
+borderDropdownContainer.LayoutOrder = 7
+borderDropdownContainer.Visible = false
+borderDropdownContainer.Parent = settingsTab
 
-local sizeContainer = Instance.new("Frame")
-sizeContainer.Size =
-    UDim2.new(1, -30, 0, 32)
-sizeContainer.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-sizeContainer.Parent = settingsTab
+local dropdownCorner = Instance.new("UICorner")
+dropdownCorner.CornerRadius = UDim.new(0, 8)
+dropdownCorner.Parent = borderDropdownContainer
 
-local sizeContainerCorner = Instance.new("UICorner")
-sizeContainerCorner.CornerRadius =
-    UDim.new(0, 8)
-sizeContainerCorner.Parent =
-    sizeContainer
+local dropdownStroke = Instance.new("UIStroke")
+dropdownStroke.Color = Color3.fromRGB(60, 60, 82)
+dropdownStroke.Thickness = 1
+dropdownStroke.Parent = borderDropdownContainer
 
-local sizeContainerStroke = Instance.new("UIStroke")
-sizeContainerStroke.Color =
-    Color3.fromRGB(45, 45, 60)
-sizeContainerStroke.Thickness = 1
-sizeContainerStroke.Parent =
-    sizeContainer
+local dropdownLayout = Instance.new("UIListLayout")
+dropdownLayout.Padding = UDim.new(0, 2)
+dropdownLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+dropdownLayout.SortOrder = Enum.SortOrder.LayoutOrder
+dropdownLayout.Parent = borderDropdownContainer
 
-local sliderFill = Instance.new("Frame")
-sliderFill.BackgroundColor3 =
-    Color3.fromRGB(60, 60, 90)
-sliderFill.BorderSizePixel = 0
-sliderFill.Parent = sizeContainer
+local dropdownPad = Instance.new("UIPadding")
+dropdownPad.PaddingTop = UDim.new(0, 4)
+dropdownPad.PaddingBottom = UDim.new(0, 4)
+dropdownPad.Parent = borderDropdownContainer
 
-local sliderFillCorner = Instance.new("UICorner")
-sliderFillCorner.CornerRadius =
-    UDim.new(0, 8)
-sliderFillCorner.Parent = sliderFill
+-- Standalone 3 RGB TextBoxes Row (shown right under "Custom" option or when "Custom" is active)
+local rgbThreeBoxesFrame = Instance.new("Frame")
+rgbThreeBoxesFrame.Size = UDim2.new(1, -8, 0, 28)
+rgbThreeBoxesFrame.BackgroundTransparency = 1
+rgbThreeBoxesFrame.LayoutOrder = #BORDER_PRESETS + 1
+rgbThreeBoxesFrame.Visible = (savedData.settings.emoteBorderColor == "custom")
+rgbThreeBoxesFrame.Parent = borderDropdownContainer
 
-local sizeSliderText = Instance.new("TextLabel")
-sizeSliderText.Size =
-    UDim2.new(1, 0, 1, 0)
-sizeSliderText.BackgroundTransparency = 1
-sizeSliderText.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
-sizeSliderText.TextSize = 13
-sizeSliderText.Font = Enum.Font.GothamMedium
-sizeSliderText.Parent = sizeContainer
+local function makeSingleRgbBox(placeholderKey, xScale, xOffset, widthScale, widthOffset)
+	local boxHolder = Instance.new("Frame")
+	boxHolder.Size = UDim2.new(widthScale, widthOffset, 1, 0)
+	boxHolder.Position = UDim2.new(xScale, xOffset, 0, 0)
+	boxHolder.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+	boxHolder.Parent = rgbThreeBoxesFrame
 
-addTextStroke(sizeSliderText)
+	local holderCorner = Instance.new("UICorner")
+	holderCorner.CornerRadius = UDim.new(0, 6)
+	holderCorner.Parent = boxHolder
 
---==================================================
--- TRANSPARENCY SLIDER
---==================================================
+	local holderStroke = Instance.new("UIStroke")
+	holderStroke.Color = Color3.fromRGB(65, 65, 92)
+	holderStroke.Thickness = 1
+	holderStroke.Parent = boxHolder
 
-local transLabel = Instance.new("TextLabel")
-transLabel.Size =
-    UDim2.new(1, -30, 0, 18)
-transLabel.BackgroundTransparency = 1
-transLabel.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
-transLabel.TextSize = 12
-transLabel.Font = Enum.Font.GothamSemibold
-transLabel.TextXAlignment =
-    Enum.TextXAlignment.Left
-transLabel.Parent = settingsTab
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(1, -6, 1, 0)
+	box.Position = UDim2.new(0, 3, 0, 0)
+	box.BackgroundTransparency = 1
+	box.TextColor3 = Color3.fromRGB(255, 255, 255)
+	box.Text = "255"
+	box.PlaceholderText = tr(placeholderKey)
+	box.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
+	box.TextSize = 11
+	box.Font = Enum.Font.GothamBold
+	box.ClearTextOnFocus = false
+	box.Parent = boxHolder
 
-addTextStroke(transLabel)
+	addTextStroke(box)
+	return box, holderStroke
+end
 
-local transContainer = Instance.new("Frame")
-transContainer.Size =
-    UDim2.new(1, -30, 0, 32)
-transContainer.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-transContainer.Parent = settingsTab
+local rgbRBox, rgbRStroke = makeSingleRgbBox("rgb_r_placeholder", 0, 0, 1 / 3, -3)
+local rgbGBox, rgbGStroke = makeSingleRgbBox("rgb_g_placeholder", 1 / 3, 2, 1 / 3, -4)
+local rgbBBox, rgbBStroke = makeSingleRgbBox("rgb_b_placeholder", 2 / 3, 3, 1 / 3, -3)
 
-local transContainerCorner = Instance.new("UICorner")
-transContainerCorner.CornerRadius =
-    UDim.new(0, 8)
-transContainerCorner.Parent =
-    transContainer
+rgbRStroke.Color = Color3.fromRGB(220, 70, 70)
+rgbGStroke.Color = Color3.fromRGB(70, 210, 110)
+rgbBStroke.Color = Color3.fromRGB(80, 145, 255)
 
-local transContainerStroke = Instance.new("UIStroke")
-transContainerStroke.Color =
-    Color3.fromRGB(45, 45, 60)
-transContainerStroke.Thickness = 1
-transContainerStroke.Parent =
-    transContainer
+local lockToggleBtn = createSettingButton("", 8)
 
-local transSliderFill = Instance.new("Frame")
-transSliderFill.BackgroundColor3 =
-    Color3.fromRGB(60, 60, 90)
-transSliderFill.BorderSizePixel = 0
-transSliderFill.Parent = transContainer
+local secStackLbl = createSectionHeader("sec_stack", 9)
 
-local transSliderFillCorner = Instance.new("UICorner")
-transSliderFillCorner.CornerRadius =
-    UDim.new(0, 8)
-transSliderFillCorner.Parent =
-    transSliderFill
+local stackRowsSlider = createCircleLineSlider(settingsTab, {
+	layoutOrder = 10,
+	min = 0,
+	max = 8,
+	step = 1,
+	initial = savedData.settings.stackRowsPerLine or 0,
+	labelText = tr("stack_rows_label"),
+	onChange = function(rows)
+		savedData.settings.stackRowsPerLine = rows
+		refreshShortcutLayout()
+	end,
+	onCommit = function()
+		task.defer(saveAllData)
+	end
+})
 
-local transSliderText = Instance.new("TextLabel")
-transSliderText.Size =
-    UDim2.new(1, 0, 1, 0)
-transSliderText.BackgroundTransparency = 1
-transSliderText.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
-transSliderText.TextSize = 13
-transSliderText.Font = Enum.Font.GothamMedium
-transSliderText.Parent = transContainer
+local stackSpacingSlider = createCircleLineSlider(settingsTab, {
+	layoutOrder = 11,
+	min = 0,
+	max = 40,
+	step = 1,
+	initial = savedData.settings.stackSpacing or 6,
+	labelText = tr("stack_spacing_label"),
+	onChange = function(spacing)
+		savedData.settings.stackSpacing = spacing
+		refreshShortcutLayout()
+	end,
+	onCommit = function()
+		task.defer(saveAllData)
+	end
+})
 
-addTextStroke(transSliderText)
-
---==================================================
--- RAINBOW TOGGLE
---==================================================
-
-local rainbowLabel = Instance.new("TextLabel")
-rainbowLabel.Size =
-    UDim2.new(1, -30, 0, 18)
-rainbowLabel.BackgroundTransparency = 1
-rainbowLabel.Text = "Rainbow Outline:"
-rainbowLabel.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
-rainbowLabel.TextSize = 12
-rainbowLabel.Font = Enum.Font.GothamSemibold
-rainbowLabel.TextXAlignment =
-    Enum.TextXAlignment.Left
-rainbowLabel.Parent = settingsTab
-
-addTextStroke(rainbowLabel)
-
-local rainbowToggleBtnFrame = Instance.new("Frame")
-rainbowToggleBtnFrame.Size =
-    UDim2.new(1, -30, 0, 32)
-rainbowToggleBtnFrame.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-rainbowToggleBtnFrame.Parent = settingsTab
-
-local rainbowCorner = Instance.new("UICorner")
-rainbowCorner.CornerRadius =
-    UDim.new(0, 8)
-rainbowCorner.Parent =
-    rainbowToggleBtnFrame
-
-local rainbowStroke = Instance.new("UIStroke")
-rainbowStroke.Color =
-    Color3.fromRGB(45, 45, 60)
-rainbowStroke.Thickness = 1
-rainbowStroke.Parent =
-    rainbowToggleBtnFrame
-
-local rainbowToggleBtn = Instance.new("TextButton")
-rainbowToggleBtn.Size =
-    UDim2.new(1, 0, 1, 0)
-rainbowToggleBtn.BackgroundTransparency = 1
-rainbowToggleBtn.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
-rainbowToggleBtn.TextSize = 13
-rainbowToggleBtn.Font =
-    Enum.Font.GothamMedium
-rainbowToggleBtn.Parent =
-    rainbowToggleBtnFrame
-
-addTextStroke(rainbowToggleBtn)
+local secUiLbl = createSectionHeader("sec_ui", 12)
+local rainbowToggleBtn = createSettingButton("", 13)
+local languageToggleBtn = createSettingButton("", 14)
 
 --==================================================
--- LOCK EMOTE POSITIONS TOGGLE
+-- DROPDOWN COLOR OPTIONS & 0..255 RGB CLAMPING
 --==================================================
 
-local lockLabel = Instance.new("TextLabel")
-lockLabel.Size =
-    UDim2.new(1, -30, 0, 18)
-lockLabel.BackgroundTransparency = 1
-lockLabel.Text = "Lock Emotes Positions:"
-lockLabel.TextColor3 =
-    Color3.fromRGB(200, 200, 220)
-lockLabel.TextSize = 12
-lockLabel.Font =
-    Enum.Font.GothamSemibold
-lockLabel.TextXAlignment =
-    Enum.TextXAlignment.Left
-lockLabel.Parent = settingsTab
+local dropdownOptionButtons = {}
+local isDropdownOpen = false
+local updatingRgbBoxes = false
 
-addTextStroke(lockLabel)
+local function syncRgbBoxesFromSaved()
+	updatingRgbBoxes = true
+	local rgb = savedData.settings.customBorderRgb or {255, 255, 255}
+	rgbRBox.Text = tostring(clampRgbChannel(rgb[1]) or 255)
+	rgbGBox.Text = tostring(clampRgbChannel(rgb[2]) or 255)
+	rgbBBox.Text = tostring(clampRgbChannel(rgb[3]) or 255)
+	updatingRgbBoxes = false
+end
 
-local lockToggleBtnFrame = Instance.new("Frame")
-lockToggleBtnFrame.Size =
-    UDim2.new(1, -30, 0, 32)
-lockToggleBtnFrame.BackgroundColor3 =
-    Color3.fromRGB(22, 22, 30)
-lockToggleBtnFrame.Parent = settingsTab
+local function applyChannelInput(channelIndex, box, commitOnEmpty)
+	if updatingRgbBoxes then
+		return
+	end
 
-local lockCorner = Instance.new("UICorner")
-lockCorner.CornerRadius =
-    UDim.new(0, 8)
-lockCorner.Parent =
-    lockToggleBtnFrame
+	local rawText = tostring(box.Text or "")
+	local cleaned = string.match(rawText, "%-?%d+")
+	if not cleaned then
+		if commitOnEmpty then
+			local fallback = clampRgbChannel(savedData.settings.customBorderRgb[channelIndex]) or 0
+			updatingRgbBoxes = true
+			box.Text = tostring(fallback)
+			updatingRgbBoxes = false
+		end
+		return
+	end
 
-local lockStroke = Instance.new("UIStroke")
-lockStroke.Color =
-    Color3.fromRGB(45, 45, 60)
-lockStroke.Thickness = 1
-lockStroke.Parent =
-    lockToggleBtnFrame
+	local num = tonumber(cleaned)
+	if not num then
+		return
+	end
 
-local lockToggleBtn = Instance.new("TextButton")
-lockToggleBtn.Size =
-    UDim2.new(1, 0, 1, 0)
-lockToggleBtn.BackgroundTransparency = 1
-lockToggleBtn.TextColor3 =
-    Color3.fromRGB(255, 255, 255)
-lockToggleBtn.TextSize = 13
-lockToggleBtn.Font =
-    Enum.Font.GothamMedium
-lockToggleBtn.Parent =
-    lockToggleBtnFrame
+	local clamped = math.clamp(math.floor(num), 0, 255)
+	local strClamped = tostring(clamped)
 
-addTextStroke(lockToggleBtn)
+	if box.Text ~= strClamped and (num < 0 or num > 255 or commitOnEmpty) then
+		updatingRgbBoxes = true
+		box.Text = strClamped
+		updatingRgbBoxes = false
+	end
+
+	savedData.settings.customBorderRgb[channelIndex] = clamped
+	applyEmoteBorderColorNow(Color3.fromHSV((tick() % 5) / 5, 0.8, 1))
+	if updateBorderColorText then
+		updateBorderColorText()
+	end
+	if commitOnEmpty then
+		task.defer(saveAllData)
+	end
+end
+
+rgbRBox:GetPropertyChangedSignal("Text"):Connect(function()
+	applyChannelInput(1, rgbRBox, false)
+end)
+rgbRBox.FocusLost:Connect(function()
+	applyChannelInput(1, rgbRBox, true)
+end)
+
+rgbGBox:GetPropertyChangedSignal("Text"):Connect(function()
+	applyChannelInput(2, rgbGBox, false)
+end)
+rgbGBox.FocusLost:Connect(function()
+	applyChannelInput(2, rgbGBox, true)
+end)
+
+rgbBBox:GetPropertyChangedSignal("Text"):Connect(function()
+	applyChannelInput(3, rgbBBox, false)
+end)
+rgbBBox.FocusLost:Connect(function()
+	applyChannelInput(3, rgbBBox, true)
+end)
+
+for idx, preset in ipairs(BORDER_PRESETS) do
+	local optBtn = Instance.new("TextButton")
+	optBtn.Size = UDim2.new(1, -8, 0, 24)
+	optBtn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+	optBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	optBtn.TextSize = 11
+	optBtn.Font = Enum.Font.GothamMedium
+	optBtn.LayoutOrder = idx
+	optBtn.Parent = borderDropdownContainer
+
+	local optCorner = Instance.new("UICorner")
+	optCorner.CornerRadius = UDim.new(0, 6)
+	optCorner.Parent = optBtn
+
+	addTextStroke(optBtn)
+
+	optBtn.Activated:Connect(function()
+		savedData.settings.emoteBorderColor = preset.key
+		local isCustom = (preset.key == "custom")
+		rgbThreeBoxesFrame.Visible = isCustom
+		if isCustom then
+			syncRgbBoxesFromSaved()
+		end
+		if updateBorderColorText then
+			updateBorderColorText()
+		end
+		applyEmoteBorderColorNow(Color3.fromHSV((tick() % 5) / 5, 0.8, 1))
+		task.defer(saveAllData)
+	end)
+
+	dropdownOptionButtons[idx] = { button = optBtn, preset = preset }
+end
 
 --==================================================
--- SETTINGS UPDATE FUNCTIONS
+-- SETTINGS & LANGUAGE UPDATE FUNCTIONS
 --==================================================
 
 local function updateDisplayModeText()
-
-    if savedData.settings.displayMode == "name" then
-
-        modeToggleBtn.Text =
-            "Mode: Emote Name"
-
-    else
-
-        modeToggleBtn.Text =
-            "Mode: Thumbnail"
-    end
+	if savedData.settings.displayMode == "name" then
+		modeToggleBtn.Text = tr("display_name")
+	else
+		modeToggleBtn.Text = tr("display_thumb")
+	end
 end
 
-local function updateSizeTextAndFill()
-
-    local size =
-        savedData.settings.size
-
-    sizeSliderText.Text =
-        "Shortcut Size: " ..
-        size ..
-        "px"
-
-    local alpha =
-        math.clamp(
-            (size - 24) /
-            (80 - 24),
-            0,
-            1
-        )
-
-    sliderFill.Size =
-        UDim2.new(
-            alpha,
-            0,
-            1,
-            0
-        )
+local function updateShortcutBgText()
+	if savedData.settings.shortcutBackground ~= false then
+		bgToggleBtn.Text = tr("bg_on")
+	else
+		bgToggleBtn.Text = tr("bg_off")
+	end
 end
 
-local function updateTransTextAndFill()
+function updateBorderColorText()
+	local preset = getBorderPresetByKey(savedData.settings.emoteBorderColor)
+	local presetName = getBorderPresetLocalizedName(preset)
+	borderDropdownBtn.Text = tr("border_dropdown_label", presetName)
 
-    local trans =
-        savedData.settings.shortcutTransparency
+	if preset.key == "custom" then
+		borderDropdownStroke.Color = getCustomRgbColor()
+	elseif preset.color then
+		borderDropdownStroke.Color = preset.color
+	else
+		borderDropdownStroke.Color = Color3.fromRGB(0, 205, 235)
+	end
 
-    transSliderText.Text =
-        "Transparency: " ..
-        math.floor(trans * 100) ..
-        "%"
-
-    transSliderFill.Size =
-        UDim2.new(
-            trans,
-            0,
-            1,
-            0
-        )
+	for _, item in ipairs(dropdownOptionButtons) do
+		local p = item.preset
+		item.button.Text = getBorderPresetLocalizedName(p)
+		item.button.BackgroundColor3 = (p.key == savedData.settings.emoteBorderColor)
+			and Color3.fromRGB(48, 52, 74)
+			or Color3.fromRGB(28, 28, 38)
+	end
 end
 
 local function updateRainbowText()
-
-    if savedData.settings.rainbowOutline then
-
-        rainbowToggleBtn.Text =
-            "Rainbow Outline: On"
-
-    else
-
-        rainbowToggleBtn.Text =
-            "Rainbow Outline: Off"
-    end
+	if savedData.settings.rainbowOutline then
+		rainbowToggleBtn.Text = tr("rainbow_on")
+	else
+		rainbowToggleBtn.Text = tr("rainbow_off")
+	end
 end
 
 local function updateLockText()
-
-    if savedData.settings.lockEmotePositions then
-
-        lockToggleBtn.Text =
-            "Lock Emotes Positions: On"
-
-    else
-
-        lockToggleBtn.Text =
-            "Lock Emotes Positions: Off"
-    end
+	if savedData.settings.lockEmotePositions then
+		lockToggleBtn.Text = tr("lock_on")
+	else
+		lockToggleBtn.Text = tr("lock_off")
+	end
 end
 
-updateDisplayModeText()
-updateSizeTextAndFill()
-updateTransTextAndFill()
-updateRainbowText()
-updateLockText()
-
---==================================================
--- SHORTCUT APPEARANCE
---==================================================
-
-local function applyShortcutAppearance(frame, emote)
-
-    local size =
-        savedData.settings.size
-
-    frame.BackgroundTransparency =
-        savedData.settings.shortcutTransparency
-
-    local textBtn =
-        frame:FindFirstChild(
-            "ShortcutButton"
-        )
-
-    local thumbImg =
-        frame:FindFirstChild(
-            "ShortcutThumb"
-        )
-
-    if savedData.settings.displayMode ==
-        "thumbnail" then
-
-        frame.Size =
-            UDim2.new(
-                0,
-                size,
-                0,
-                size
-            )
-
-        if textBtn then
-            textBtn.Text = ""
-        end
-
-        if not thumbImg then
-
-            thumbImg =
-                Instance.new("ImageLabel")
-
-            thumbImg.Name =
-                "ShortcutThumb"
-
-            thumbImg.Size =
-                UDim2.new(1, 0, 1, 0)
-
-            thumbImg.BackgroundTransparency = 1
-
-            thumbImg.Image =
-                "rbxthumb://type=Asset&id=" ..
-                emote.id ..
-                "&w=150&h=150"
-
-            thumbImg.Parent = frame
-
-            local imgCorner =
-                Instance.new("UICorner")
-
-            imgCorner.CornerRadius =
-                UDim.new(0, 8)
-
-            imgCorner.Parent =
-                thumbImg
-
-        else
-
-            thumbImg.Visible = true
-        end
-
-    else
-
-        local width =
-            math.floor(size * 2.8)
-
-        frame.Size =
-            UDim2.new(
-                0,
-                width,
-                0,
-                size
-            )
-
-        if textBtn then
-
-            textBtn.TextSize =
-                math.clamp(
-                    math.floor(
-                        size * 0.35
-                    ),
-                    9,
-                    16
-                )
-
-            textBtn.Text =
-                emote.name
-        end
-
-        if thumbImg then
-            thumbImg.Visible = false
-        end
-    end
+local function updateLanguageText()
+	languageToggleBtn.Text = tr("language_btn")
 end
 
+local function applyLanguageToAllUI()
+	toggleBtn.Text = tr("toggle_emotes")
+	titleLabel.Text = (currentMainView == "settings") and tr("title_settings") or tr("title_menu")
+	savedTabBtn.Text = tr("tab_saved")
+	catalogTabBtn.Text = tr("tab_catalog")
+	searchBox.PlaceholderText = tr("search_saved_placeholder")
+	catalogSearchBox.PlaceholderText = tr("search_catalog_placeholder")
+	instantIdBox.PlaceholderText = tr("id_box_placeholder")
+	rgbRBox.PlaceholderText = tr("rgb_r_placeholder")
+	rgbGBox.PlaceholderText = tr("rgb_g_placeholder")
+	rgbBBox.PlaceholderText = tr("rgb_b_placeholder")
+
+	secShortcutsLbl.Text = tr("sec_shortcuts")
+	secStackLbl.Text = tr("sec_stack")
+	secUiLbl.Text = tr("sec_ui")
+
+	sizeSlider.setLabel(tr("size_label"))
+	transSlider.setLabel(tr("trans_label"))
+	stackRowsSlider.setLabel(tr("stack_rows_label"))
+	stackSpacingSlider.setLabel(tr("stack_spacing_label"))
+
+	updateDisplayModeText()
+	updateShortcutBgText()
+	updateBorderColorText()
+	updateRainbowText()
+	updateLockText()
+	updateLanguageText()
+
+	for _, rowInfo in pairs(savedRowFrames) do
+		if rowInfo.refreshLanguage then
+			rowInfo.refreshLanguage()
+		end
+	end
+
+	if string.match(instantIdBox.Text or "", "^%s*(.-)%s*$") == ""
+		and string.match(catalogSearchBox.Text or "", "^%s*(.-)%s*$") == "" then
+		catalogStatusLabel.Text = tr("catalog_idle")
+	end
+end
+
+syncRgbBoxesFromSaved()
+applyLanguageToAllUI()
+
 --==================================================
--- SETTINGS BUTTON
+-- TAB & SETTINGS NAVIGATION
 --==================================================
+
+local function setActiveSubTab(tabName)
+	activeSubTab = tabName
+
+	if tabName == "saved" then
+		emotesTab.Visible = true
+		catalogTab.Visible = false
+
+		savedTabBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 68)
+		savedTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+
+		catalogTabBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+		catalogTabBtn.TextColor3 = Color3.fromRGB(175, 175, 195)
+	else
+		emotesTab.Visible = false
+		catalogTab.Visible = true
+
+		catalogTabBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 68)
+		catalogTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+
+		savedTabBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+		savedTabBtn.TextColor3 = Color3.fromRGB(175, 175, 195)
+	end
+end
+
+savedTabBtn.Activated:Connect(function()
+	setActiveSubTab("saved")
+end)
+
+catalogTabBtn.Activated:Connect(function()
+	setActiveSubTab("catalog")
+end)
 
 settingsBtn.Activated:Connect(function()
-
-    local isSettingsVisible =
-        settingsTab.Visible
-
-    settingsTab.Visible =
-        not isSettingsVisible
-
-    emotesTab.Visible =
-        isSettingsVisible
-
-    if isSettingsVisible then
-
-        titleLabel.Text =
-            "Emote Menu"
-
-    else
-
-        titleLabel.Text =
-            "Settings"
-    end
+	if currentMainView == "emotes" then
+		currentMainView = "settings"
+		emotesMainContainer.Visible = false
+		settingsTab.Visible = true
+		titleLabel.Text = tr("title_settings")
+	else
+		currentMainView = "emotes"
+		settingsTab.Visible = false
+		emotesMainContainer.Visible = true
+		titleLabel.Text = tr("title_menu")
+	end
 end)
 
 --==================================================
--- DISPLAY MODE BUTTON
+-- SETTINGS ACTIONS
 --==================================================
 
 modeToggleBtn.Activated:Connect(function()
+	if savedData.settings.displayMode == "name" then
+		savedData.settings.displayMode = "thumbnail"
+	else
+		savedData.settings.displayMode = "name"
+	end
 
-    if savedData.settings.displayMode ==
-        "name" then
-
-        savedData.settings.displayMode =
-            "thumbnail"
-
-    else
-
-        savedData.settings.displayMode =
-            "name"
-    end
-
-    updateDisplayModeText()
-
-    for id, frame in pairs(shortcuts) do
-
-        for _, emote in ipairs(emotes) do
-
-            if emote.id == id then
-
-                applyShortcutAppearance(
-                    frame,
-                    emote
-                )
-
-                break
-            end
-        end
-    end
-
-    saveSettings()
+	updateDisplayModeText()
+	refreshShortcutLayout()
+	task.defer(saveAllData)
 end)
 
---==================================================
--- RAINBOW BUTTON
---==================================================
+bgToggleBtn.Activated:Connect(function()
+	savedData.settings.shortcutBackground = not (savedData.settings.shortcutBackground ~= false)
+	updateShortcutBgText()
+	refreshAllShortcutsTransparency()
+	task.defer(saveAllData)
+end)
+
+borderDropdownBtn.Activated:Connect(function()
+	isDropdownOpen = not isDropdownOpen
+	borderDropdownContainer.Visible = isDropdownOpen
+	rgbThreeBoxesFrame.Visible = (savedData.settings.emoteBorderColor == "custom")
+	if savedData.settings.emoteBorderColor == "custom" then
+		syncRgbBoxesFromSaved()
+	end
+end)
 
 rainbowToggleBtn.Activated:Connect(function()
-
-    savedData.settings.rainbowOutline =
-        not savedData.settings.rainbowOutline
-
-    updateRainbowText()
-
-    saveSettings()
+	savedData.settings.rainbowOutline = not savedData.settings.rainbowOutline
+	updateRainbowText()
+	task.defer(saveAllData)
 end)
-
---==================================================
--- LOCK POSITIONS BUTTON
---==================================================
 
 lockToggleBtn.Activated:Connect(function()
+	savedData.settings.lockEmotePositions = not savedData.settings.lockEmotePositions
 
-    savedData.settings.lockEmotePositions =
-        not savedData.settings.lockEmotePositions
+	if savedData.settings.lockEmotePositions then
+		activeDragTarget = nil
+		activeDragInput = nil
+		activeCircleSlider = nil
+		isMenuDraggingEnabled = true
+	end
 
-    if savedData.settings.lockEmotePositions then
+	updateLockText()
+	task.defer(saveAllData)
+end)
 
-        activeShortcutDrag = nil
-        activeShortcutInput = nil
+languageToggleBtn.Activated:Connect(function()
+	if savedData.settings.language == "ar" then
+		savedData.settings.language = "en"
+	else
+		savedData.settings.language = "ar"
+	end
 
-        isMenuDraggingEnabled = true
-    end
-
-    updateLockText()
-
-    saveSettings()
+	applyLanguageToAllUI()
+	task.defer(saveAllData)
 end)
 
 --==================================================
--- SLIDERS
+-- SAVED EMOTES & PER-EMOTE SETTINGS
 --==================================================
 
-local activeSlider = nil
+local savedOrderCounter = 0
 
-sizeContainer.InputBegan:Connect(function(input)
+local function applySavedSearchFilter()
+	local query = string.lower(searchBox.Text or "")
+	for _, emote in ipairs(savedEmotesList) do
+		local rowInfo = savedRowFrames[emote.id]
+		if rowInfo and rowInfo.row then
+			rowInfo.row.Visible = (query == "") or (string.find(string.lower(emote.name), query, 1, true) ~= nil)
+		end
+	end
+end
 
-    if input.UserInputType ==
-        Enum.UserInputType.MouseButton1
-    or input.UserInputType ==
-        Enum.UserInputType.Touch then
+local function createSavedEmoteRow(emoteEntry)
+	local emoteId = tonumber(emoteEntry.id)
+	if not emoteId then return end
 
-        if not activeSlider then
+	if not emoteEntry.defaultName or emoteEntry.defaultName == "" then
+		emoteEntry.defaultName = emoteEntry.name or tostring(emoteId)
+	end
 
-            activeSlider = "size"
+	if savedRowFrames[emoteId] and savedRowFrames[emoteId].row then
+		savedRowFrames[emoteId].row:Destroy()
+		savedRowFrames[emoteId] = nil
+	end
 
-            isMenuDraggingEnabled = false
-        end
-    end
-end)
+	savedOrderCounter += 1
 
-transContainer.InputBegan:Connect(function(input)
+	local rowWrapper = Instance.new("Frame")
+	rowWrapper.Name = "SavedRow_" .. tostring(emoteId)
+	rowWrapper.Size = UDim2.new(1, 0, 0, 44)
+	rowWrapper.BackgroundTransparency = 1
+	rowWrapper.LayoutOrder = savedOrderCounter
+	rowWrapper.Parent = scrollFrame
 
-    if input.UserInputType ==
-        Enum.UserInputType.MouseButton1
-    or input.UserInputType ==
-        Enum.UserInputType.Touch then
+	local container = Instance.new("Frame")
+	container.Size = UDim2.new(1, 0, 0, 44)
+	container.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+	container.BorderSizePixel = 0
+	container.Parent = rowWrapper
 
-        if not activeSlider then
+	local containerCorner = Instance.new("UICorner")
+	containerCorner.CornerRadius = UDim.new(0, 8)
+	containerCorner.Parent = container
 
-            activeSlider = "trans"
+	local thumb = Instance.new("ImageLabel")
+	thumb.Size = UDim2.new(0, 34, 0, 34)
+	thumb.Position = UDim2.new(0, 4, 0, 5)
+	thumb.BackgroundTransparency = 1
+	thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(emoteId) .. "&w=150&h=150"
+	thumb.Parent = container
 
-            isMenuDraggingEnabled = false
-        end
-    end
-end)
+	local thumbCorner = Instance.new("UICorner")
+	thumbCorner.CornerRadius = UDim.new(0, 6)
+	thumbCorner.Parent = thumb
 
-UserInputService.InputEnded:Connect(function(input)
+	local playBtnFrame = Instance.new("Frame")
+	playBtnFrame.Size = UDim2.new(1, -172, 1, 0)
+	playBtnFrame.Position = UDim2.new(0, 42, 0, 0)
+	playBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+	playBtnFrame.Parent = container
 
-    if input.UserInputType ==
-        Enum.UserInputType.MouseButton1
-    or input.UserInputType ==
-        Enum.UserInputType.Touch then
+	local playCorner = Instance.new("UICorner")
+	playCorner.CornerRadius = UDim.new(0, 6)
+	playCorner.Parent = playBtnFrame
 
-        if activeSlider then
+	local playStroke = Instance.new("UIStroke")
+	playStroke.Color = Color3.fromRGB(60, 60, 85)
+	playStroke.Thickness = 1.2
+	playStroke.Parent = playBtnFrame
 
-            activeSlider = nil
+	local playBtn = Instance.new("TextButton")
+	playBtn.Size = UDim2.new(1, 0, 1, 0)
+	playBtn.BackgroundTransparency = 1
+	playBtn.Text = emoteEntry.name
+	playBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	playBtn.TextSize = 11
+	playBtn.Font = Enum.Font.GothamSemibold
+	playBtn.TextXAlignment = Enum.TextXAlignment.Center
+	playBtn.Parent = playBtnFrame
 
-            isMenuDraggingEnabled = true
+	addTextStroke(playBtn)
 
-            saveSettings()
-        end
-    end
-end)
+	-- Star button (toggle favorite status; does NOT remove from Saved or touch on-screen shortcut)
+	local starBtnFrame = Instance.new("Frame")
+	starBtnFrame.Size = UDim2.new(0, 26, 0, 30)
+	starBtnFrame.Position = UDim2.new(1, -126, 0.5, -15)
+	starBtnFrame.Parent = container
 
-UserInputService.InputChanged:Connect(function(input)
+	local starBtnCorner = Instance.new("UICorner")
+	starBtnCorner.CornerRadius = UDim.new(0, 6)
+	starBtnCorner.Parent = starBtnFrame
 
-    if not activeSlider then
-        return
-    end
+	local starBtn = Instance.new("TextButton")
+	starBtn.Size = UDim2.new(1, 0, 1, 0)
+	starBtn.BackgroundTransparency = 1
+	starBtn.TextSize = 13
+	starBtn.Font = Enum.Font.GothamBold
+	starBtn.Parent = starBtnFrame
 
-    if input.UserInputType ~=
-        Enum.UserInputType.MouseMovement
-    and input.UserInputType ~=
-        Enum.UserInputType.Touch then
+	addTextStroke(starBtn)
+	applyStarVisual(starBtn, starBtnFrame, emoteEntry.favorited == true)
 
-        return
-    end
+	-- Shortcut toggle (+ / ✓)
+	local hasShortcut = shortcuts[emoteId] ~= nil
+	local shortcutBtnFrame = Instance.new("Frame")
+	shortcutBtnFrame.Size = UDim2.new(0, 26, 0, 30)
+	shortcutBtnFrame.Position = UDim2.new(1, -96, 0.5, -15)
+	shortcutBtnFrame.BackgroundColor3 = hasShortcut and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
+	shortcutBtnFrame.Parent = container
 
-    if activeSlider == "size" then
+	local scBtnCorner = Instance.new("UICorner")
+	scBtnCorner.CornerRadius = UDim.new(0, 6)
+	scBtnCorner.Parent = shortcutBtnFrame
 
-        local mousePos =
-            input.Position.X
+	local shortcutAddBtn = Instance.new("TextButton")
+	shortcutAddBtn.Size = UDim2.new(1, 0, 1, 0)
+	shortcutAddBtn.BackgroundTransparency = 1
+	shortcutAddBtn.Text = hasShortcut and "✓" or "+"
+	shortcutAddBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	shortcutAddBtn.TextSize = 12
+	shortcutAddBtn.Font = Enum.Font.GothamBold
+	shortcutAddBtn.Parent = shortcutBtnFrame
 
-        local absPos =
-            sizeContainer.AbsolutePosition.X
+	addTextStroke(shortcutAddBtn)
+	savedShortcutButtons[emoteId] = { btn = shortcutAddBtn, frame = shortcutBtnFrame }
 
-        local absSize =
-            sizeContainer.AbsoluteSize.X
+	-- Per-emote settings button (⚙)
+	local itemSettingsBtnFrame = Instance.new("Frame")
+	itemSettingsBtnFrame.Size = UDim2.new(0, 26, 0, 30)
+	itemSettingsBtnFrame.Position = UDim2.new(1, -66, 0.5, -15)
+	itemSettingsBtnFrame.BackgroundColor3 = Color3.fromRGB(32, 34, 48)
+	itemSettingsBtnFrame.Parent = container
 
-        local alpha =
-            math.clamp(
-                (mousePos - absPos) /
-                absSize,
-                0,
-                1
-            )
+	local itemSettingsCorner = Instance.new("UICorner")
+	itemSettingsCorner.CornerRadius = UDim.new(0, 6)
+	itemSettingsCorner.Parent = itemSettingsBtnFrame
 
-        local newSize =
-            math.floor(
-                24 +
-                alpha *
-                (80 - 24)
-            )
+	local itemSettingsBtn = Instance.new("TextButton")
+	itemSettingsBtn.Size = UDim2.new(1, 0, 1, 0)
+	itemSettingsBtn.BackgroundTransparency = 1
+	itemSettingsBtn.Text = "⚙"
+	itemSettingsBtn.TextColor3 = Color3.fromRGB(210, 215, 240)
+	itemSettingsBtn.TextSize = 13
+	itemSettingsBtn.Font = Enum.Font.GothamBold
+	itemSettingsBtn.Parent = itemSettingsBtnFrame
 
-        savedData.settings.size =
-            newSize
+	addTextStroke(itemSettingsBtn)
 
-        updateSizeTextAndFill()
+	-- Trash button (removes from Saved tab ONLY; keeps on-screen shortcut)
+	local trashBtnFrame = Instance.new("Frame")
+	trashBtnFrame.Size = UDim2.new(0, 26, 0, 30)
+	trashBtnFrame.Position = UDim2.new(1, -36, 0.5, -15)
+	trashBtnFrame.BackgroundColor3 = Color3.fromRGB(52, 24, 28)
+	trashBtnFrame.Parent = container
 
-        for id, frame in pairs(shortcuts) do
+	local trashCorner = Instance.new("UICorner")
+	trashCorner.CornerRadius = UDim.new(0, 6)
+	trashCorner.Parent = trashBtnFrame
 
-            for _, emote in ipairs(emotes) do
+	local trashStroke = Instance.new("UIStroke")
+	trashStroke.Color = Color3.fromRGB(115, 45, 55)
+	trashStroke.Thickness = 1
+	trashStroke.Parent = trashBtnFrame
 
-                if emote.id == id then
+	local trashBtn = Instance.new("TextButton")
+	trashBtn.Size = UDim2.new(1, 0, 1, 0)
+	trashBtn.BackgroundTransparency = 1
+	trashBtn.Text = "🗑"
+	trashBtn.TextColor3 = Color3.fromRGB(255, 120, 120)
+	trashBtn.TextSize = 12
+	trashBtn.Font = Enum.Font.GothamBold
+	trashBtn.Parent = trashBtnFrame
 
-                    applyShortcutAppearance(
-                        frame,
-                        emote
-                    )
+	addTextStroke(trashBtn)
 
-                    break
-                end
-            end
-        end
+	-- Collapsible Per-Emote Settings Panel (Rename / Speed Circle Slider + Input / Apply Settings / Reset All Settings)
+	local panelExpanded = false
+	local panelFrame = Instance.new("Frame")
+	panelFrame.Size = UDim2.new(1, 0, 0, 108)
+	panelFrame.Position = UDim2.new(0, 0, 0, 48)
+	panelFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
+	panelFrame.BorderSizePixel = 0
+	panelFrame.Visible = false
+	panelFrame.Parent = rowWrapper
 
-    elseif activeSlider == "trans" then
+	local panelCorner = Instance.new("UICorner")
+	panelCorner.CornerRadius = UDim.new(0, 8)
+	panelCorner.Parent = panelFrame
 
-        local mousePos =
-            input.Position.X
+	local panelStroke = Instance.new("UIStroke")
+	panelStroke.Color = Color3.fromRGB(55, 55, 76)
+	panelStroke.Thickness = 1
+	panelStroke.Parent = panelFrame
 
-        local absPos =
-            transContainer.AbsolutePosition.X
+	local renameBox = Instance.new("TextBox")
+	renameBox.Size = UDim2.new(1, -66, 0, 24)
+	renameBox.Position = UDim2.new(0, 8, 0, 6)
+	renameBox.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+	renameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+	renameBox.Text = emoteEntry.name
+	renameBox.PlaceholderText = tr("rename_placeholder")
+	renameBox.PlaceholderColor3 = Color3.fromRGB(125, 125, 145)
+	renameBox.TextSize = 11
+	renameBox.Font = Enum.Font.Gotham
+	renameBox.ClearTextOnFocus = false
+	renameBox.Parent = panelFrame
 
-        local absSize =
-            transContainer.AbsoluteSize.X
+	addTextStroke(renameBox)
 
-        local alpha =
-            math.clamp(
-                (mousePos - absPos) /
-                absSize,
-                0,
-                1
-            )
+	local renameCorner = Instance.new("UICorner")
+	renameCorner.CornerRadius = UDim.new(0, 5)
+	renameCorner.Parent = renameBox
 
-        savedData.settings.shortcutTransparency =
-            alpha
+	local renameApplyBtn = Instance.new("TextButton")
+	renameApplyBtn.Size = UDim2.new(0, 52, 0, 24)
+	renameApplyBtn.Position = UDim2.new(1, -60, 0, 6)
+	renameApplyBtn.BackgroundColor3 = Color3.fromRGB(45, 58, 86)
+	renameApplyBtn.Text = tr("rename_btn")
+	renameApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	renameApplyBtn.TextSize = 11
+	renameApplyBtn.Font = Enum.Font.GothamBold
+	renameApplyBtn.Parent = panelFrame
 
-        updateTransTextAndFill()
+	addTextStroke(renameApplyBtn)
 
-        for id, frame in pairs(shortcuts) do
+	local renameApplyCorner = Instance.new("UICorner")
+	renameApplyCorner.CornerRadius = UDim.new(0, 5)
+	renameApplyCorner.Parent = renameApplyBtn
 
-            frame.BackgroundTransparency =
-                alpha
-        end
-    end
-end)
+	local speedSlider, speedSliderRow = createCircleLineSlider(panelFrame, {
+		size = UDim2.new(1, -16, 0, 36),
+		min = 0.25,
+		max = 3,
+		step = 0.05,
+		isFloat = true,
+		decimals = 2,
+		boxWidth = 48,
+		initial = getEmoteEffectiveSpeed(emoteId),
+		labelText = tr("speed_label")
+	})
+	speedSliderRow.Position = UDim2.new(0, 8, 0, 34)
+
+	local applySettingsBtn = Instance.new("TextButton")
+	applySettingsBtn.Size = UDim2.new(0.5, -12, 0, 24)
+	applySettingsBtn.Position = UDim2.new(0, 8, 0, 76)
+	applySettingsBtn.BackgroundColor3 = Color3.fromRGB(34, 72, 52)
+	applySettingsBtn.Text = tr("apply_settings")
+	applySettingsBtn.TextColor3 = Color3.fromRGB(190, 255, 210)
+	applySettingsBtn.TextSize = 11
+	applySettingsBtn.Font = Enum.Font.GothamBold
+	applySettingsBtn.Parent = panelFrame
+
+	addTextStroke(applySettingsBtn)
+
+	local applySettingsCorner = Instance.new("UICorner")
+	applySettingsCorner.CornerRadius = UDim.new(0, 5)
+	applySettingsCorner.Parent = applySettingsBtn
+
+	local resetAllBtn = Instance.new("TextButton")
+	resetAllBtn.Size = UDim2.new(0.5, -12, 0, 24)
+	resetAllBtn.Position = UDim2.new(0.5, 4, 0, 76)
+	resetAllBtn.BackgroundColor3 = Color3.fromRGB(66, 28, 32)
+	resetAllBtn.Text = tr("reset_all")
+	resetAllBtn.TextColor3 = Color3.fromRGB(255, 155, 155)
+	resetAllBtn.TextSize = 11
+	resetAllBtn.Font = Enum.Font.GothamBold
+	resetAllBtn.Parent = panelFrame
+
+	addTextStroke(resetAllBtn)
+
+	local resetAllCorner = Instance.new("UICorner")
+	resetAllCorner.CornerRadius = UDim.new(0, 5)
+	resetAllCorner.Parent = resetAllBtn
+
+	local function refreshPerEmoteControls()
+		speedSlider.setLabel(tr("speed_label"))
+		speedSlider.setValue(getEmoteEffectiveSpeed(emoteId), false, false, true)
+		renameBox.Text = emoteEntry.name
+		playBtn.Text = emoteEntry.name
+	end
+
+	local function refreshLanguageTexts()
+		renameBox.PlaceholderText = tr("rename_placeholder")
+		renameApplyBtn.Text = tr("rename_btn")
+		applySettingsBtn.Text = tr("apply_settings")
+		resetAllBtn.Text = tr("reset_all")
+		speedSlider.setLabel(tr("speed_label"))
+		renameBox.Text = emoteEntry.name
+		playBtn.Text = emoteEntry.name
+	end
+
+	refreshPerEmoteControls()
+
+	local function commitRename()
+		local trimmed = string.match(renameBox.Text or "", "^%s*(.-)%s*$")
+		if trimmed ~= "" then
+			emoteEntry.name = trimmed
+			playBtn.Text = trimmed
+			if shortcutMeta[emoteId] then
+				shortcutMeta[emoteId].name = trimmed
+			end
+			if shortcuts[emoteId] then
+				applyShortcutAppearance(shortcuts[emoteId], emoteEntry)
+			end
+			task.defer(saveAllData)
+		else
+			renameBox.Text = emoteEntry.name
+		end
+	end
+
+	renameApplyBtn.Activated:Connect(commitRename)
+	renameBox.FocusLost:Connect(function()
+		commitRename()
+	end)
+
+	applySettingsBtn.Activated:Connect(function()
+		local trimmed = string.match(renameBox.Text or "", "^%s*(.-)%s*$")
+		if trimmed ~= "" then
+			emoteEntry.name = trimmed
+			if shortcutMeta[emoteId] then
+				shortcutMeta[emoteId].name = trimmed
+			end
+			if shortcuts[emoteId] then
+				applyShortcutAppearance(shortcuts[emoteId], emoteEntry)
+			end
+		end
+
+		emoteEntry.speed = speedSlider.getValue()
+		playBtn.Text = emoteEntry.name
+
+		applySpeedToPlayingEmotes(emoteId)
+
+		panelExpanded = false
+		panelFrame.Visible = false
+		rowWrapper.Size = UDim2.new(1, 0, 0, 44)
+
+		task.defer(saveAllData)
+	end)
+
+	resetAllBtn.Activated:Connect(function()
+		emoteEntry.speed = nil
+		emoteEntry.name = emoteEntry.defaultName or tostring(emoteId)
+		speedSlider.setValue(1, false, false, true)
+		renameBox.Text = emoteEntry.name
+		playBtn.Text = emoteEntry.name
+
+		if shortcutMeta[emoteId] then
+			shortcutMeta[emoteId].name = emoteEntry.name
+		end
+		if shortcuts[emoteId] then
+			applyShortcutAppearance(shortcuts[emoteId], emoteEntry)
+		end
+
+		applySpeedToPlayingEmotes(emoteId)
+		task.defer(saveAllData)
+	end)
+
+	itemSettingsBtn.Activated:Connect(function()
+		panelExpanded = not panelExpanded
+		speedSlider.setValue(getEmoteEffectiveSpeed(emoteId), false, false, true)
+		renameBox.Text = emoteEntry.name
+		panelFrame.Visible = panelExpanded
+		rowWrapper.Size = UDim2.new(1, 0, 0, panelExpanded and 152 or 44)
+	end)
+
+	playBtn.Activated:Connect(function()
+		playEmoteById(emoteId)
+	end)
+
+	starBtn.Activated:Connect(function()
+		emoteEntry.favorited = not (emoteEntry.favorited == true)
+		updateSingleEmoteVisuals(emoteId)
+		task.defer(saveAllData)
+	end)
+
+	shortcutAddBtn.Activated:Connect(function()
+		if shortcuts[emoteId] then
+			removeShortcutForEmote(emoteId, true)
+		else
+			createShortcutForEmote(emoteEntry, nil, true)
+		end
+	end)
+
+	trashBtn.Activated:Connect(function()
+		for i = #savedEmotesList, 1, -1 do
+			if savedEmotesList[i].id == emoteId then
+				table.remove(savedEmotesList, i)
+			end
+		end
+		savedEmotesMap[emoteId] = nil
+		savedShortcutButtons[emoteId] = nil
+
+		if savedRowFrames[emoteId] and savedRowFrames[emoteId].row then
+			savedRowFrames[emoteId].row:Destroy()
+			savedRowFrames[emoteId] = nil
+		end
+
+		-- Keep on-screen shortcut intact; only remove from Saved tab
+		updateSingleEmoteVisuals(emoteId)
+		refreshShortcutLayout()
+		task.defer(saveAllData)
+	end)
+
+	savedRowFrames[emoteId] = {
+		row = rowWrapper,
+		starBtn = starBtn,
+		starFrame = starBtnFrame,
+		refreshLanguage = refreshLanguageTexts
+	}
+
+	local query = string.lower(searchBox.Text or "")
+	rowWrapper.Visible = (query == "") or (string.find(string.lower(emoteEntry.name), query, 1, true) ~= nil)
+end
+
+local function addEmoteToSaved(emote, shouldSave, markFavorited)
+	local emoteId = tonumber(emote.id)
+	if not emoteId then
+		return
+	end
+
+	local emoteName = emote.name or tr("emote_fallback", tostring(emoteId))
+	local origName = emote.defaultName or emoteName
+
+	if not savedEmotesMap[emoteId] then
+		local entry = {
+			id = emoteId,
+			name = emoteName,
+			defaultName = origName,
+			favorited = (markFavorited == true) or (emote.favorited == true),
+			speed = tonumber(emote.speed)
+		}
+		table.insert(savedEmotesList, entry)
+		savedEmotesMap[emoteId] = entry
+		createSavedEmoteRow(entry)
+		refreshShortcutLayout()
+		updateSingleEmoteVisuals(emoteId)
+
+		if shouldSave ~= false then
+			task.defer(saveAllData)
+		end
+	elseif markFavorited == true then
+		savedEmotesMap[emoteId].favorited = true
+		updateSingleEmoteVisuals(emoteId)
+		if shouldSave ~= false then
+			task.defer(saveAllData)
+		end
+	end
+end
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(applySavedSearchFilter)
 
 --==================================================
--- CREATE SHORTCUT
+-- CATALOG ROW BUILDER
+-- (+) = ADD TO SAVED ONLY (DOES NOT FAVORITE)
+-- (★) = TOGGLE FAVORITE (DOES NOT CREATE SCREEN SHORTCUT)
 --==================================================
 
-local function toggleShortcut(
-    emote,
-    savedPos,
-    saveToDisk
-)
+local function createCatalogEmoteRow(emote, layoutOrder)
+	local emoteId = tonumber(emote.id)
+	if not emoteId then return end
 
-    if shortcuts[emote.id] then
+	local container = Instance.new("Frame")
+	container.Size = UDim2.new(1, 0, 0, 44)
+	container.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+	container.BorderSizePixel = 0
+	container.LayoutOrder = layoutOrder or 1
+	container.Parent = catalogScrollFrame
 
-        shortcuts[emote.id]:Destroy()
+	local containerCorner = Instance.new("UICorner")
+	containerCorner.CornerRadius = UDim.new(0, 8)
+	containerCorner.Parent = container
 
-        shortcuts[emote.id] = nil
+	local thumb = Instance.new("ImageLabel")
+	thumb.Size = UDim2.new(0, 36, 0, 36)
+	thumb.Position = UDim2.new(0, 4, 0, 4)
+	thumb.BackgroundTransparency = 1
+	thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(emoteId) .. "&w=150&h=150"
+	thumb.Parent = container
 
-        if saveToDisk ~= false then
-            saveSettings()
-        end
+	local thumbCorner = Instance.new("UICorner")
+	thumbCorner.CornerRadius = UDim.new(0, 6)
+	thumbCorner.Parent = thumb
 
-        return
-    end
+	local playBtnFrame = Instance.new("Frame")
+	playBtnFrame.Size = UDim2.new(1, -114, 1, 0)
+	playBtnFrame.Position = UDim2.new(0, 44, 0, 0)
+	playBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+	playBtnFrame.Parent = container
 
-    local shortcutFrame =
-        Instance.new("Frame")
+	local playCorner = Instance.new("UICorner")
+	playCorner.CornerRadius = UDim.new(0, 6)
+	playCorner.Parent = playBtnFrame
 
-    shortcutFrame.Name =
-        "Shortcut_" ..
-        tostring(emote.id)
+	local playStroke = Instance.new("UIStroke")
+	playStroke.Color = Color3.fromRGB(60, 60, 85)
+	playStroke.Thickness = 1.2
+	playStroke.Parent = playBtnFrame
 
-    if savedPos then
+	local displayName = (savedEmotesMap[emoteId] and savedEmotesMap[emoteId].name) or emote.name
 
-        shortcutFrame.Position =
-            UDim2.new(
-                savedPos[1],
-                savedPos[2],
-                savedPos[3],
-                savedPos[4]
-            )
+	local playBtn = Instance.new("TextButton")
+	playBtn.Size = UDim2.new(1, 0, 1, 0)
+	playBtn.BackgroundTransparency = 1
+	playBtn.Text = displayName
+	playBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	playBtn.TextSize = 12
+	playBtn.Font = Enum.Font.GothamSemibold
+	playBtn.TextXAlignment = Enum.TextXAlignment.Center
+	playBtn.Parent = playBtnFrame
 
-    else
+	addTextStroke(playBtn)
 
-        shortcutFrame.Position =
-            UDim2.new(
-                0,
-                140,
-                0,
-                20
-            )
-    end
+	local starBtnFrame = Instance.new("Frame")
+	starBtnFrame.Size = UDim2.new(0, 30, 0, 32)
+	starBtnFrame.Position = UDim2.new(1, -68, 0.5, -16)
+	starBtnFrame.Parent = container
 
-    shortcutFrame.BackgroundColor3 =
-        Color3.fromRGB(22, 22, 28)
+	local starBtnCorner = Instance.new("UICorner")
+	starBtnCorner.CornerRadius = UDim.new(0, 6)
+	starBtnCorner.Parent = starBtnFrame
 
-    shortcutFrame.BackgroundTransparency =
-        savedData.settings.shortcutTransparency
+	local starBtn = Instance.new("TextButton")
+	starBtn.Size = UDim2.new(1, 0, 1, 0)
+	starBtn.BackgroundTransparency = 1
+	starBtn.TextSize = 14
+	starBtn.Font = Enum.Font.GothamBold
+	starBtn.Parent = starBtnFrame
 
-    shortcutFrame.BorderSizePixel = 0
-    shortcutFrame.Active = true
-    shortcutFrame.Parent = screenGui
+	addTextStroke(starBtn)
+	applyStarVisual(starBtn, starBtnFrame, isEmoteFavorited(emoteId))
+	catalogStarButtons[emoteId] = { btn = starBtn, frame = starBtnFrame }
 
-    local scCorner =
-        Instance.new("UICorner")
+	local addBtnFrame = Instance.new("Frame")
+	addBtnFrame.Size = UDim2.new(0, 30, 0, 32)
+	addBtnFrame.Position = UDim2.new(1, -34, 0.5, -16)
+	addBtnFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
+	addBtnFrame.Parent = container
 
-    scCorner.CornerRadius =
-        UDim.new(0, 8)
+	local addBtnCorner = Instance.new("UICorner")
+	addBtnCorner.CornerRadius = UDim.new(0, 6)
+	addBtnCorner.Parent = addBtnFrame
 
-    scCorner.Parent =
-        shortcutFrame
+	local addBtn = Instance.new("TextButton")
+	addBtn.Size = UDim2.new(1, 0, 1, 0)
+	addBtn.BackgroundTransparency = 1
+	addBtn.Text = "+"
+	addBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	addBtn.TextSize = 14
+	addBtn.Font = Enum.Font.GothamBold
+	addBtn.Parent = addBtnFrame
 
-    local scStroke =
-        Instance.new("UIStroke")
+	addTextStroke(addBtn)
 
-    scStroke.Thickness = 1.5
-    scStroke.Parent =
-        shortcutFrame
+	playBtn.Activated:Connect(function()
+		playEmoteById(emoteId)
+	end)
 
-    local shortcutBtn =
-        Instance.new("TextButton")
+	starBtn.Activated:Connect(function()
+		if savedEmotesMap[emoteId] then
+			savedEmotesMap[emoteId].favorited = not (savedEmotesMap[emoteId].favorited == true)
+			updateSingleEmoteVisuals(emoteId)
+			task.defer(saveAllData)
+		else
+			addEmoteToSaved({ id = emoteId, name = emote.name, defaultName = emote.name }, true, true)
+		end
+	end)
 
-    shortcutBtn.Name =
-        "ShortcutButton"
+	addBtn.Activated:Connect(function()
+		addEmoteToSaved({ id = emoteId, name = emote.name, defaultName = emote.name }, true, false)
+	end)
 
-    shortcutBtn.Size =
-        UDim2.new(1, 0, 1, 0)
-
-    shortcutBtn.BackgroundTransparency = 1
-
-    shortcutBtn.TextColor3 =
-        Color3.fromRGB(255, 255, 255)
-
-    shortcutBtn.Font =
-        Enum.Font.GothamMedium
-
-    shortcutBtn.AutoButtonColor = false
-    shortcutBtn.Parent =
-        shortcutFrame
-
-    addTextStroke(shortcutBtn)
-
-    applyShortcutAppearance(
-        shortcutFrame,
-        emote
-    )
-
-    makeShortcutDraggable(
-        shortcutFrame,
-        shortcutBtn,
-        emote
-    )
-
-    shortcuts[emote.id] =
-        shortcutFrame
-
-    if saveToDisk ~= false then
-        saveSettings()
-    end
+	return container
 end
 
 --==================================================
--- CREATE EMOTE LIST
+-- CATALOG SEARCH (ADDED/SAVED & FAVORITED FIRST) + INSTANT ID FILTER
 --==================================================
 
-for _, emote in ipairs(emotes) do
+local currentCatalogPages = nil
+local isCatalogLoading = false
+local searchGeneration = 0
+local nextCatalogOrder = 1
+local seenCatalogIds = {}
+local loadMoreBtnFrame = nil
 
-    local container =
-        Instance.new("Frame")
-
-    container.Size =
-        UDim2.new(1, 0, 0, 44)
-
-    container.BackgroundColor3 =
-        Color3.fromRGB(22, 22, 28)
-
-    container.BorderSizePixel = 0
-    container.Parent =
-        scrollFrame
-
-    containerFrames[emote.id] =
-        container
-
-    local containerCorner =
-        Instance.new("UICorner")
-
-    containerCorner.CornerRadius =
-        UDim.new(0, 8)
-
-    containerCorner.Parent =
-        container
-
-    local thumb =
-        Instance.new("ImageLabel")
-
-    thumb.Size =
-        UDim2.new(0, 36, 0, 36)
-
-    thumb.Position =
-        UDim2.new(0, 4, 0, 4)
-
-    thumb.BackgroundTransparency = 1
-
-    thumb.Image =
-        "rbxthumb://type=Asset&id=" ..
-        emote.id ..
-        "&w=150&h=150"
-
-    thumb.Parent =
-        container
-
-    local thumbCorner =
-        Instance.new("UICorner")
-
-    thumbCorner.CornerRadius =
-        UDim.new(0, 6)
-
-    thumbCorner.Parent =
-        thumb
-
-    local playBtnFrame =
-        Instance.new("Frame")
-
-    playBtnFrame.Size =
-        UDim2.new(1, -85, 1, 0)
-
-    playBtnFrame.Position =
-        UDim2.new(0, 44, 0, 0)
-
-    playBtnFrame.BackgroundColor3 =
-        Color3.fromRGB(30, 30, 40)
-
-    playBtnFrame.Parent =
-        container
-
-    local playCorner =
-        Instance.new("UICorner")
-
-    playCorner.CornerRadius =
-        UDim.new(0, 6)
-
-    playCorner.Parent =
-        playBtnFrame
-
-    local playStroke =
-        Instance.new("UIStroke")
-
-    playStroke.Color =
-        Color3.fromRGB(60, 60, 85)
-
-    playStroke.Thickness = 1.2
-    playStroke.Parent =
-        playBtnFrame
-
-    local playBtn =
-        Instance.new("TextButton")
-
-    playBtn.Size =
-        UDim2.new(1, 0, 1, 0)
-
-    playBtn.BackgroundTransparency = 1
-
-    playBtn.Text =
-        emote.name
-
-    playBtn.TextColor3 =
-        Color3.fromRGB(255, 255, 255)
-
-    playBtn.TextSize = 12
-
-    playBtn.Font =
-        Enum.Font.GothamSemibold
-
-    playBtn.TextXAlignment =
-        Enum.TextXAlignment.Center
-
-    playBtn.Parent =
-        playBtnFrame
-
-    addTextStroke(playBtn)
-
-    local shortcutBtnFrame =
-        Instance.new("Frame")
-
-    shortcutBtnFrame.Size =
-        UDim2.new(0, 32, 0, 32)
-
-    shortcutBtnFrame.Position =
-        UDim2.new(
-            1,
-            -36,
-            0.5,
-            -16
-        )
-
-    shortcutBtnFrame.BackgroundColor3 =
-        Color3.fromRGB(35, 35, 48)
-
-    shortcutBtnFrame.Parent =
-        container
-
-    local scBtnCorner =
-        Instance.new("UICorner")
-
-    scBtnCorner.CornerRadius =
-        UDim.new(0, 6)
-
-    scBtnCorner.Parent =
-        shortcutBtnFrame
-
-    local shortcutAddBtn =
-        Instance.new("TextButton")
-
-    shortcutAddBtn.Size =
-        UDim2.new(1, 0, 1, 0)
-
-    shortcutAddBtn.BackgroundTransparency = 1
-
-    shortcutAddBtn.Text = "+"
-
-    shortcutAddBtn.TextColor3 =
-        Color3.fromRGB(255, 255, 255)
-
-    shortcutAddBtn.TextSize = 14
-
-    shortcutAddBtn.Font =
-        Enum.Font.GothamBold
-
-    shortcutAddBtn.Parent =
-        shortcutBtnFrame
-
-    addTextStroke(shortcutAddBtn)
-
-    playBtn.Activated:Connect(function()
-        playEmoteById(emote.id)
-    end)
-
-    shortcutAddBtn.Activated:Connect(function()
-
-        toggleShortcut(
-            emote,
-            nil,
-            true
-        )
-    end)
+local function clearCatalogResults()
+	for _, child in ipairs(catalogScrollFrame:GetChildren()) do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	table.clear(seenCatalogIds)
+	table.clear(catalogStarButtons)
+	nextCatalogOrder = 1
+	loadMoreBtnFrame = nil
 end
 
---==================================================
--- SEARCH
---==================================================
+local function createLoadMoreButton(onClick)
+	if loadMoreBtnFrame then
+		loadMoreBtnFrame:Destroy()
+		loadMoreBtnFrame = nil
+	end
 
-searchBox:GetPropertyChangedSignal(
-    "Text"
-):Connect(function()
+	local btnFrame = Instance.new("Frame")
+	btnFrame.Size = UDim2.new(1, 0, 0, 34)
+	btnFrame.BackgroundColor3 = Color3.fromRGB(32, 32, 46)
+	btnFrame.BorderSizePixel = 0
+	btnFrame.LayoutOrder = 999999
+	btnFrame.Parent = catalogScrollFrame
 
-    local query =
-        string.lower(
-            searchBox.Text
-        )
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 7)
+	corner.Parent = btnFrame
 
-    for _, emote in ipairs(emotes) do
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(70, 70, 98)
+	stroke.Thickness = 1.2
+	stroke.Parent = btnFrame
 
-        local frame =
-            containerFrames[emote.id]
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 1, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = tr("load_more")
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 12
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = btnFrame
 
-        if frame then
+	addTextStroke(btn)
 
-            if query == ""
-            or string.find(
-                string.lower(
-                    emote.name
-                ),
-                query,
-                1,
-                true
-            ) then
+	btn.Activated:Connect(function()
+		onClick()
+	end)
 
-                frame.Visible = true
+	loadMoreBtnFrame = btnFrame
+end
 
-            else
+local function appendCatalogItems(items, prioritizeSavedFirst)
+	local prioritized = {}
+	local regular = {}
 
-                frame.Visible = false
-            end
-        end
-    end
+	for _, item in ipairs(items) do
+		local assetId = tonumber(item.Id or item.id)
+		local itemName = item.Name or item.name or tostring(assetId or "")
+
+		if assetId and not seenCatalogIds[assetId] then
+			seenCatalogIds[assetId] = true
+			local payload = { id = assetId, name = itemName }
+			if prioritizeSavedFirst and (savedEmotesMap[assetId] ~= nil or isEmoteFavorited(assetId)) then
+				table.insert(prioritized, payload)
+			else
+				table.insert(regular, payload)
+			end
+		end
+	end
+
+	for _, payload in ipairs(prioritized) do
+		createCatalogEmoteRow(payload, nextCatalogOrder)
+		nextCatalogOrder += 1
+	end
+
+	for _, payload in ipairs(regular) do
+		createCatalogEmoteRow(payload, nextCatalogOrder)
+		nextCatalogOrder += 1
+	end
+end
+
+local function applyInstantIdFilter()
+	local rawId = string.match(instantIdBox.Text or "", "^%s*(.-)%s*$")
+	local targetId = tonumber(rawId)
+
+	if rawId == "" then
+		return false
+	end
+
+	searchGeneration += 1
+	currentCatalogPages = nil
+	clearCatalogResults()
+
+	if not targetId then
+		catalogStatusLabel.Text = tr("id_invalid")
+		return true
+	end
+
+	local knownEntry = savedEmotesMap[targetId]
+	local emoteName = (knownEntry and knownEntry.name) or tr("emote_fallback", tostring(targetId))
+	seenCatalogIds[targetId] = true
+	createCatalogEmoteRow({ id = targetId, name = emoteName }, 1)
+	nextCatalogOrder = 2
+	catalogStatusLabel.Text = tr("id_showing_only", tostring(targetId))
+	return true
+end
+
+local function loadNextCatalogPage(generation)
+	if isCatalogLoading or not currentCatalogPages then
+		return
+	end
+
+	if currentCatalogPages.IsFinished then
+		if loadMoreBtnFrame then
+			loadMoreBtnFrame:Destroy()
+			loadMoreBtnFrame = nil
+		end
+		catalogStatusLabel.Text = tr("catalog_showing_all", nextCatalogOrder - 1)
+		return
+	end
+
+	isCatalogLoading = true
+	catalogStatusLabel.Text = tr("catalog_loading_more")
+
+	task.spawn(function()
+		local ok, err = pcall(function()
+			currentCatalogPages:AdvanceToNextPageAsync()
+		end)
+
+		if generation ~= searchGeneration then
+			isCatalogLoading = false
+			return
+		end
+
+		isCatalogLoading = false
+
+		if not ok then
+			catalogStatusLabel.Text = tr("catalog_load_failed", tostring(err))
+			return
+		end
+
+		local pageItems = currentCatalogPages:GetCurrentPage()
+		appendCatalogItems(pageItems, true)
+		catalogStatusLabel.Text = tr("catalog_loaded", nextCatalogOrder - 1)
+
+		if not currentCatalogPages.IsFinished then
+			createLoadMoreButton(function()
+				loadNextCatalogPage(generation)
+			end)
+		elseif loadMoreBtnFrame then
+			loadMoreBtnFrame:Destroy()
+			loadMoreBtnFrame = nil
+		end
+	end)
+end
+
+local function runCatalogSearch(keyword)
+	if applyInstantIdFilter() then
+		return
+	end
+
+	searchGeneration += 1
+	local generation = searchGeneration
+	currentCatalogPages = nil
+	clearCatalogResults()
+
+	local trimmed = string.match(keyword or "", "^%s*(.-)%s*$")
+	if trimmed == "" then
+		catalogStatusLabel.Text = tr("catalog_idle")
+		return
+	end
+
+	local lowerKeyword = string.lower(trimmed)
+	local matchedSaved = {}
+	for _, entry in ipairs(savedEmotesList) do
+		if string.find(string.lower(entry.name), lowerKeyword, 1, true)
+			or string.find(string.lower(entry.defaultName or ""), lowerKeyword, 1, true)
+			or string.find(tostring(entry.id), lowerKeyword, 1, true) then
+			table.insert(matchedSaved, { Id = entry.id, Name = entry.name })
+		end
+	end
+	if #matchedSaved > 0 then
+		appendCatalogItems(matchedSaved, true)
+	end
+
+	isCatalogLoading = true
+	catalogStatusLabel.Text = tr("catalog_searching", trimmed)
+
+	task.spawn(function()
+		local ok, result = pcall(function()
+			local params = CatalogSearchParams.new()
+			params.SearchKeyword = trimmed
+			params.AssetTypes = { Enum.AvatarAssetType.EmoteAnimation }
+			params.IncludeOffSale = true
+			return AvatarEditorService:SearchCatalog(params)
+		end)
+
+		if generation ~= searchGeneration then
+			isCatalogLoading = false
+			return
+		end
+
+		isCatalogLoading = false
+
+		if not ok or not result then
+			if nextCatalogOrder > 1 then
+				catalogStatusLabel.Text = tr("catalog_saved_fav_only", nextCatalogOrder - 1)
+			else
+				catalogStatusLabel.Text = tr("catalog_unavailable")
+			end
+			return
+		end
+
+		currentCatalogPages = result
+		local firstPage = {}
+
+		local pageOk, pageData = pcall(function()
+			return currentCatalogPages:GetCurrentPage()
+		end)
+
+		if pageOk and type(pageData) == "table" then
+			firstPage = pageData
+		end
+
+		appendCatalogItems(firstPage, true)
+
+		if nextCatalogOrder == 1 then
+			catalogStatusLabel.Text = tr("catalog_no_results", trimmed)
+			return
+		end
+
+		catalogStatusLabel.Text = tr("catalog_found", nextCatalogOrder - 1)
+
+		if not currentCatalogPages.IsFinished then
+			createLoadMoreButton(function()
+				loadNextCatalogPage(generation)
+			end)
+		end
+	end)
+end
+
+instantIdBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if not applyInstantIdFilter() then
+		runCatalogSearch(catalogSearchBox.Text)
+	end
+end)
+
+local debounceThread = nil
+
+catalogSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if applyInstantIdFilter() then
+		return
+	end
+
+	if debounceThread then
+		task.cancel(debounceThread)
+		debounceThread = nil
+	end
+
+	local typedText = catalogSearchBox.Text
+	debounceThread = task.delay(0.35, function()
+		runCatalogSearch(typedText)
+	end)
 end)
 
 --==================================================
--- LOAD SAVED SHORTCUTS
+-- RESTORE SAVED EMOTES & SHORTCUT LOCATIONS
 --==================================================
+
+for _, emoteEntry in ipairs(savedData.savedEmotes) do
+	if type(emoteEntry) == "table" and tonumber(emoteEntry.id) then
+		local numId = tonumber(emoteEntry.id)
+		local currentName = emoteEntry.name or tostring(numId)
+		local origName = emoteEntry.defaultName or currentName
+		addEmoteToSaved({
+			id = numId,
+			name = currentName,
+			defaultName = origName,
+			favorited = emoteEntry.favorited == true,
+			speed = tonumber(emoteEntry.speed)
+		}, false, false)
+	end
+end
 
 if savedData.shortcuts then
+	for idStr, entry in pairs(savedData.shortcuts) do
+		local id = tonumber(idStr)
+		if id and type(entry) == "table" then
+			local posData = entry.pos or entry
+			local savedEntry = savedEmotesMap[id]
+			local emoteName = entry.name or (savedEntry and savedEntry.name) or tostring(id)
+			local origName = entry.defaultName or (savedEntry and savedEntry.defaultName) or emoteName
 
-    for idStr, posData in pairs(
-        savedData.shortcuts
-    ) do
-
-        local id =
-            tonumber(idStr)
-
-        if id then
-
-            for _, emote in ipairs(emotes) do
-
-                if emote.id == id then
-
-                    toggleShortcut(
-                        emote,
-                        posData,
-                        false
-                    )
-
-                    break
-                end
-            end
-        end
-    end
+			if type(posData) == "table" and #posData >= 4 then
+				createShortcutForEmote(
+					{ id = id, name = emoteName, defaultName = origName },
+					posData,
+					false
+				)
+			end
+		end
+	end
 end
+
+refreshShortcutLayout()
+refreshAllShortcutsTransparency()
+refreshAllStarVisuals()
+applyEmoteBorderColorNow(Color3.fromHSV((tick() % 5) / 5, 0.8, 1))
