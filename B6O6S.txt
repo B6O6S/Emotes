@@ -168,8 +168,8 @@ local LOCALE = {
 		tab_catalog = "Catalog",
 		search_saved_placeholder = "Search saved emotes...",
 		search_catalog_placeholder = "Search catalog emotes...",
-		id_box_placeholder = "Paste Emote ID to show only that ID...",
-		catalog_idle = "Type to search catalog emotes or paste an ID",
+		id_box_placeholder = "Paste Emote ID...",
+		catalog_idle = "Type to search or paste an ID",
 		catalog_searching = "Searching \"%s\"...",
 		catalog_no_results = "No emotes found for \"%s\"",
 		catalog_found = "Found %d emotes",
@@ -217,8 +217,8 @@ local LOCALE = {
 		tab_catalog = "المتجر",
 		search_saved_placeholder = "ابحث في الرقصات المحفوظة...",
 		search_catalog_placeholder = "ابحث في رقصات المتجر...",
-		id_box_placeholder = "الصق ID الرقصة لعرضها فقط...",
-		catalog_idle = "اكتب للبحث عن رقصات أو الصق رقم ID",
+		id_box_placeholder = "الصق ID الرقصة...",
+		catalog_idle = "اكتب للبحث أو الصق رقم ID",
 		catalog_searching = "جاري البحث عن \"%s\"...",
 		catalog_no_results = "لا توجد نتائج لـ \"%s\"",
 		catalog_found = "تم العثور على %d رقصة",
@@ -299,6 +299,7 @@ local savedEmotesList = {}
 local savedEmotesMap = {} -- [id] = entry
 local savedRowFrames = {} -- [id] = { row = Frame, starBtn = TextButton, starFrame = Frame, refreshLanguage = function }
 local catalogStarButtons = {} -- [id] = { btn = TextButton, frame = Frame }
+local catalogAddButtons = {} -- [id] = { btn = TextButton, frame = Frame }
 local savedShortcutButtons = {} -- [id] = { btn = TextButton, frame = Frame }
 
 local shortcuts = {} -- [id] = Frame
@@ -663,6 +664,14 @@ local function applyStarVisual(btn, frame, isFav)
 	end
 end
 
+local function applyCatalogAddVisual(emoteId)
+	local addPair = catalogAddButtons[emoteId]
+	if not addPair then return end
+	local isSaved = savedEmotesMap[emoteId] ~= nil
+	addPair.btn.Text = isSaved and "✓" or "+"
+	addPair.frame.BackgroundColor3 = isSaved and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
+end
+
 local function updateSingleEmoteVisuals(emoteId)
 	local numId = tonumber(emoteId)
 	if not numId then return end
@@ -671,6 +680,8 @@ local function updateSingleEmoteVisuals(emoteId)
 	if catPair then
 		applyStarVisual(catPair.btn, catPair.frame, isEmoteFavorited(numId))
 	end
+
+	applyCatalogAddVisual(numId)
 
 	local rowInfo = savedRowFrames[numId]
 	if rowInfo and rowInfo.starBtn and rowInfo.starFrame then
@@ -688,6 +699,9 @@ end
 local function refreshAllStarVisuals()
 	for id, pair in pairs(catalogStarButtons) do
 		applyStarVisual(pair.btn, pair.frame, isEmoteFavorited(id))
+	end
+	for id in pairs(catalogAddButtons) do
+		applyCatalogAddVisual(id)
 	end
 	for id, rowInfo in pairs(savedRowFrames) do
 		if rowInfo.starBtn and rowInfo.starFrame then
@@ -1068,12 +1082,12 @@ local function removeShortcutForEmote(emoteId, saveToDisk)
 end
 
 --==================================================
--- MAIN FRAME
+-- MAIN FRAME (COMPACT & NOT TOO TALL)
 --==================================================
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 280, 0, 440)
-mainFrame.Position = UDim2.new(0.5, -140, 0.5, -220)
+mainFrame.Size = UDim2.new(0, 248, 0, 320)
+mainFrame.Position = UDim2.new(0.5, -124, 0.5, -160)
 mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -1081,11 +1095,11 @@ mainFrame.Visible = false
 mainFrame.Parent = screenGui
 
 local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.CornerRadius = UDim.new(0, 10)
 mainCorner.Parent = mainFrame
 
 local mainStroke = Instance.new("UIStroke")
-mainStroke.Thickness = 1.8
+mainStroke.Thickness = 1.6
 mainStroke.Parent = mainFrame
 
 makeDraggable(mainFrame)
@@ -1096,7 +1110,7 @@ makeDraggable(mainFrame)
 
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "NewToggleBtn"
-toggleBtn.Size = UDim2.new(0, 100, 0, 36)
+toggleBtn.Size = UDim2.new(0, 92, 0, 32)
 toggleBtn.Position = UDim2.new(
 	savedData.togglePosition[1] or 0,
 	savedData.togglePosition[2] or 20,
@@ -1107,7 +1121,7 @@ toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
 toggleBtn.BorderSizePixel = 0
 toggleBtn.Text = tr("toggle_emotes")
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-toggleBtn.TextSize = 14
+toggleBtn.TextSize = 13
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.Active = true
 toggleBtn.AutoButtonColor = false
@@ -1247,12 +1261,12 @@ end)
 --==================================================
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -100, 0, 35)
-titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.Size = UDim2.new(1, -76, 0, 30)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Text = tr("title_menu")
 titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleLabel.TextSize = 15
+titleLabel.TextSize = 13
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = mainFrame
@@ -1260,8 +1274,8 @@ titleLabel.Parent = mainFrame
 addTextStroke(titleLabel)
 
 local closeBtnFrame = Instance.new("Frame")
-closeBtnFrame.Size = UDim2.new(0, 26, 0, 26)
-closeBtnFrame.Position = UDim2.new(1, -33, 0, 5)
+closeBtnFrame.Size = UDim2.new(0, 22, 0, 22)
+closeBtnFrame.Position = UDim2.new(1, -28, 0, 4)
 closeBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 closeBtnFrame.Parent = mainFrame
 
@@ -1279,7 +1293,7 @@ closeBtn.Size = UDim2.new(1, 0, 1, 0)
 closeBtn.BackgroundTransparency = 1
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
-closeBtn.TextSize = 13
+closeBtn.TextSize = 11
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Parent = closeBtnFrame
 
@@ -1290,8 +1304,8 @@ closeBtn.Activated:Connect(function()
 end)
 
 local settingsBtnFrame = Instance.new("Frame")
-settingsBtnFrame.Size = UDim2.new(0, 26, 0, 26)
-settingsBtnFrame.Position = UDim2.new(1, -65, 0, 5)
+settingsBtnFrame.Size = UDim2.new(0, 22, 0, 22)
+settingsBtnFrame.Position = UDim2.new(1, -54, 0, 4)
 settingsBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 settingsBtnFrame.Parent = mainFrame
 
@@ -1309,7 +1323,7 @@ settingsBtn.Size = UDim2.new(1, 0, 1, 0)
 settingsBtn.BackgroundTransparency = 1
 settingsBtn.Text = "⚙"
 settingsBtn.TextColor3 = Color3.fromRGB(200, 200, 220)
-settingsBtn.TextSize = 14
+settingsBtn.TextSize = 12
 settingsBtn.Font = Enum.Font.GothamBold
 settingsBtn.Parent = settingsBtnFrame
 
@@ -1320,20 +1334,20 @@ addTextStroke(settingsBtn)
 --==================================================
 
 local emotesMainContainer = Instance.new("Frame")
-emotesMainContainer.Size = UDim2.new(1, 0, 1, -35)
-emotesMainContainer.Position = UDim2.new(0, 0, 0, 35)
+emotesMainContainer.Size = UDim2.new(1, 0, 1, -30)
+emotesMainContainer.Position = UDim2.new(0, 0, 0, 30)
 emotesMainContainer.BackgroundTransparency = 1
 emotesMainContainer.Parent = mainFrame
 
 local subTabBar = Instance.new("Frame")
-subTabBar.Size = UDim2.new(1, -20, 0, 28)
-subTabBar.Position = UDim2.new(0, 10, 0, 2)
+subTabBar.Size = UDim2.new(1, -16, 0, 24)
+subTabBar.Position = UDim2.new(0, 8, 0, 1)
 subTabBar.BackgroundColor3 = Color3.fromRGB(20, 20, 27)
 subTabBar.BorderSizePixel = 0
 subTabBar.Parent = emotesMainContainer
 
 local subTabBarCorner = Instance.new("UICorner")
-subTabBarCorner.CornerRadius = UDim.new(0, 7)
+subTabBarCorner.CornerRadius = UDim.new(0, 6)
 subTabBarCorner.Parent = subTabBar
 
 local subTabBarStroke = Instance.new("UIStroke")
@@ -1347,13 +1361,13 @@ savedTabBtn.Position = UDim2.new(0, 2, 0, 2)
 savedTabBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 68)
 savedTabBtn.Text = tr("tab_saved")
 savedTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-savedTabBtn.TextSize = 12
+savedTabBtn.TextSize = 11
 savedTabBtn.Font = Enum.Font.GothamBold
 savedTabBtn.BorderSizePixel = 0
 savedTabBtn.Parent = subTabBar
 
 local savedTabBtnCorner = Instance.new("UICorner")
-savedTabBtnCorner.CornerRadius = UDim.new(0, 6)
+savedTabBtnCorner.CornerRadius = UDim.new(0, 5)
 savedTabBtnCorner.Parent = savedTabBtn
 
 addTextStroke(savedTabBtn)
@@ -1364,13 +1378,13 @@ catalogTabBtn.Position = UDim2.new(0.5, 1, 0, 2)
 catalogTabBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
 catalogTabBtn.Text = tr("tab_catalog")
 catalogTabBtn.TextColor3 = Color3.fromRGB(175, 175, 195)
-catalogTabBtn.TextSize = 12
+catalogTabBtn.TextSize = 11
 catalogTabBtn.Font = Enum.Font.GothamBold
 catalogTabBtn.BorderSizePixel = 0
 catalogTabBtn.Parent = subTabBar
 
 local catalogTabBtnCorner = Instance.new("UICorner")
-catalogTabBtnCorner.CornerRadius = UDim.new(0, 6)
+catalogTabBtnCorner.CornerRadius = UDim.new(0, 5)
 catalogTabBtnCorner.Parent = catalogTabBtn
 
 addTextStroke(catalogTabBtn)
@@ -1380,21 +1394,21 @@ addTextStroke(catalogTabBtn)
 --==================================================
 
 local emotesTab = Instance.new("Frame")
-emotesTab.Size = UDim2.new(1, 0, 1, -34)
-emotesTab.Position = UDim2.new(0, 0, 0, 34)
+emotesTab.Size = UDim2.new(1, 0, 1, -27)
+emotesTab.Position = UDim2.new(0, 0, 0, 27)
 emotesTab.BackgroundTransparency = 1
 emotesTab.Visible = true
 emotesTab.Parent = emotesMainContainer
 
 local searchBox = Instance.new("TextBox")
-searchBox.Size = UDim2.new(1, -20, 0, 32)
-searchBox.Position = UDim2.new(0, 10, 0, 2)
+searchBox.Size = UDim2.new(1, -16, 0, 26)
+searchBox.Position = UDim2.new(0, 8, 0, 2)
 searchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 searchBox.Text = ""
 searchBox.PlaceholderText = tr("search_saved_placeholder")
 searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
-searchBox.TextSize = 13
+searchBox.TextSize = 11
 searchBox.Font = Enum.Font.Gotham
 searchBox.ClearTextOnFocus = false
 searchBox.Parent = emotesTab
@@ -1402,7 +1416,7 @@ searchBox.Parent = emotesTab
 addTextStroke(searchBox)
 
 local searchCorner = Instance.new("UICorner")
-searchCorner.CornerRadius = UDim.new(0, 8)
+searchCorner.CornerRadius = UDim.new(0, 7)
 searchCorner.Parent = searchBox
 
 local searchStroke = Instance.new("UIStroke")
@@ -1411,21 +1425,21 @@ searchStroke.Thickness = 1
 searchStroke.Parent = searchBox
 
 local scrollFrame = Instance.new("ScrollingFrame")
-scrollFrame.Size = UDim2.new(1, -12, 1, -40)
-scrollFrame.Position = UDim2.new(0, 6, 0, 38)
+scrollFrame.Size = UDim2.new(1, -10, 1, -32)
+scrollFrame.Position = UDim2.new(0, 5, 0, 31)
 scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-scrollFrame.ScrollBarThickness = 4
+scrollFrame.ScrollBarThickness = 3
 scrollFrame.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
 scrollFrame.BackgroundTransparency = 1
 scrollFrame.Parent = emotesTab
 
 local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 5)
+layout.Padding = UDim.new(0, 4)
 layout.SortOrder = Enum.SortOrder.LayoutOrder
 layout.Parent = scrollFrame
 
 layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
 end)
 
 --==================================================
@@ -1433,21 +1447,21 @@ end)
 --==================================================
 
 local catalogTab = Instance.new("Frame")
-catalogTab.Size = UDim2.new(1, 0, 1, -34)
-catalogTab.Position = UDim2.new(0, 0, 0, 34)
+catalogTab.Size = UDim2.new(1, 0, 1, -27)
+catalogTab.Position = UDim2.new(0, 0, 0, 27)
 catalogTab.BackgroundTransparency = 1
 catalogTab.Visible = false
 catalogTab.Parent = emotesMainContainer
 
 local catalogSearchBox = Instance.new("TextBox")
-catalogSearchBox.Size = UDim2.new(1, -20, 0, 30)
-catalogSearchBox.Position = UDim2.new(0, 10, 0, 2)
+catalogSearchBox.Size = UDim2.new(1, -16, 0, 25)
+catalogSearchBox.Position = UDim2.new(0, 8, 0, 2)
 catalogSearchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 catalogSearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 catalogSearchBox.Text = ""
 catalogSearchBox.PlaceholderText = tr("search_catalog_placeholder")
 catalogSearchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
-catalogSearchBox.TextSize = 12
+catalogSearchBox.TextSize = 11
 catalogSearchBox.Font = Enum.Font.Gotham
 catalogSearchBox.ClearTextOnFocus = false
 catalogSearchBox.Parent = catalogTab
@@ -1455,7 +1469,7 @@ catalogSearchBox.Parent = catalogTab
 addTextStroke(catalogSearchBox)
 
 local catalogSearchCorner = Instance.new("UICorner")
-catalogSearchCorner.CornerRadius = UDim.new(0, 8)
+catalogSearchCorner.CornerRadius = UDim.new(0, 7)
 catalogSearchCorner.Parent = catalogSearchBox
 
 local catalogSearchStroke = Instance.new("UIStroke")
@@ -1464,14 +1478,14 @@ catalogSearchStroke.Thickness = 1
 catalogSearchStroke.Parent = catalogSearchBox
 
 local instantIdBox = Instance.new("TextBox")
-instantIdBox.Size = UDim2.new(1, -20, 0, 28)
-instantIdBox.Position = UDim2.new(0, 10, 0, 36)
+instantIdBox.Size = UDim2.new(1, -16, 0, 24)
+instantIdBox.Position = UDim2.new(0, 8, 0, 30)
 instantIdBox.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 instantIdBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 instantIdBox.Text = ""
 instantIdBox.PlaceholderText = tr("id_box_placeholder")
 instantIdBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
-instantIdBox.TextSize = 12
+instantIdBox.TextSize = 11
 instantIdBox.Font = Enum.Font.Gotham
 instantIdBox.ClearTextOnFocus = false
 instantIdBox.Parent = catalogTab
@@ -1479,7 +1493,7 @@ instantIdBox.Parent = catalogTab
 addTextStroke(instantIdBox)
 
 local instantIdCorner = Instance.new("UICorner")
-instantIdCorner.CornerRadius = UDim.new(0, 8)
+instantIdCorner.CornerRadius = UDim.new(0, 7)
 instantIdCorner.Parent = instantIdBox
 
 local instantIdStroke = Instance.new("UIStroke")
@@ -1488,12 +1502,12 @@ instantIdStroke.Thickness = 1
 instantIdStroke.Parent = instantIdBox
 
 local catalogStatusLabel = Instance.new("TextLabel")
-catalogStatusLabel.Size = UDim2.new(1, -20, 0, 16)
-catalogStatusLabel.Position = UDim2.new(0, 10, 0, 66)
+catalogStatusLabel.Size = UDim2.new(1, -16, 0, 14)
+catalogStatusLabel.Position = UDim2.new(0, 8, 0, 56)
 catalogStatusLabel.BackgroundTransparency = 1
 catalogStatusLabel.Text = tr("catalog_idle")
 catalogStatusLabel.TextColor3 = Color3.fromRGB(165, 165, 190)
-catalogStatusLabel.TextSize = 11
+catalogStatusLabel.TextSize = 10
 catalogStatusLabel.Font = Enum.Font.GothamMedium
 catalogStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 catalogStatusLabel.Parent = catalogTab
@@ -1501,21 +1515,21 @@ catalogStatusLabel.Parent = catalogTab
 addTextStroke(catalogStatusLabel)
 
 local catalogScrollFrame = Instance.new("ScrollingFrame")
-catalogScrollFrame.Size = UDim2.new(1, -12, 1, -85)
-catalogScrollFrame.Position = UDim2.new(0, 6, 0, 83)
+catalogScrollFrame.Size = UDim2.new(1, -10, 1, -73)
+catalogScrollFrame.Position = UDim2.new(0, 5, 0, 71)
 catalogScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-catalogScrollFrame.ScrollBarThickness = 4
+catalogScrollFrame.ScrollBarThickness = 3
 catalogScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
 catalogScrollFrame.BackgroundTransparency = 1
 catalogScrollFrame.Parent = catalogTab
 
 local catalogLayout = Instance.new("UIListLayout")
-catalogLayout.Padding = UDim.new(0, 5)
+catalogLayout.Padding = UDim.new(0, 4)
 catalogLayout.SortOrder = Enum.SortOrder.LayoutOrder
 catalogLayout.Parent = catalogScrollFrame
 
 catalogLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	catalogScrollFrame.CanvasSize = UDim2.new(0, 0, 0, catalogLayout.AbsoluteContentSize.Y + 8)
+	catalogScrollFrame.CanvasSize = UDim2.new(0, 0, 0, catalogLayout.AbsoluteContentSize.Y + 6)
 end)
 
 --==================================================
@@ -1551,17 +1565,17 @@ local function createCircleLineSlider(parent, opts)
 	local step = opts.step or 1
 	local isFloat = opts.isFloat == true
 	local decimals = opts.decimals or 2
-	local valueBoxWidth = opts.boxWidth or 54
-	local height = opts.height or 38
+	local valueBoxWidth = opts.boxWidth or 48
+	local height = opts.height or 34
 
 	local row = Instance.new("Frame")
-	row.Size = opts.size or UDim2.new(1, -28, 0, height)
+	row.Size = opts.size or UDim2.new(1, -20, 0, height)
 	row.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 	row.LayoutOrder = opts.layoutOrder or 1
 	row.Parent = parent
 
 	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 8)
+	rowCorner.CornerRadius = UDim.new(0, 7)
 	rowCorner.Parent = row
 
 	local rowStroke = Instance.new("UIStroke")
@@ -1570,12 +1584,12 @@ local function createCircleLineSlider(parent, opts)
 	rowStroke.Parent = row
 
 	local topLabel = Instance.new("TextLabel")
-	topLabel.Size = UDim2.new(1, -(valueBoxWidth + 16), 0, 15)
+	topLabel.Size = UDim2.new(1, -(valueBoxWidth + 14), 0, 13)
 	topLabel.Position = UDim2.new(0, 8, 0, 2)
 	topLabel.BackgroundTransparency = 1
 	topLabel.Text = opts.labelText or ""
 	topLabel.TextColor3 = Color3.fromRGB(215, 220, 240)
-	topLabel.TextSize = 11
+	topLabel.TextSize = 10
 	topLabel.Font = Enum.Font.GothamMedium
 	topLabel.TextXAlignment = Enum.TextXAlignment.Left
 	topLabel.Parent = row
@@ -1583,8 +1597,8 @@ local function createCircleLineSlider(parent, opts)
 
 	-- Track area (line + circle knob)
 	local trackArea = Instance.new("Frame")
-	trackArea.Size = UDim2.new(1, -(valueBoxWidth + 24), 0, 18)
-	trackArea.Position = UDim2.new(0, 10, 0, 18)
+	trackArea.Size = UDim2.new(1, -(valueBoxWidth + 20), 0, 16)
+	trackArea.Position = UDim2.new(0, 9, 0, 16)
 	trackArea.BackgroundTransparency = 1
 	trackArea.Active = false
 	trackArea.Parent = row
@@ -1616,7 +1630,7 @@ local function createCircleLineSlider(parent, opts)
 	activeLineCorner.Parent = activeLine
 
 	-- Circle knob (ONLY this circle can be grabbed/dragged)
-	local knobSize = 14
+	local knobSize = 13
 	local circleKnob = Instance.new("TextButton")
 	circleKnob.Name = "CircleKnob"
 	circleKnob.Size = UDim2.new(0, knobSize, 0, knobSize)
@@ -1640,13 +1654,13 @@ local function createCircleLineSlider(parent, opts)
 
 	-- Numeric value input box
 	local valueBoxHolder = Instance.new("Frame")
-	valueBoxHolder.Size = UDim2.new(0, valueBoxWidth, 0, 26)
-	valueBoxHolder.Position = UDim2.new(1, -(valueBoxWidth + 6), 0.5, -13)
+	valueBoxHolder.Size = UDim2.new(0, valueBoxWidth, 0, 22)
+	valueBoxHolder.Position = UDim2.new(1, -(valueBoxWidth + 5), 0.5, -11)
 	valueBoxHolder.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
 	valueBoxHolder.Parent = row
 
 	local boxCorner = Instance.new("UICorner")
-	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.CornerRadius = UDim.new(0, 5)
 	boxCorner.Parent = valueBoxHolder
 
 	local boxStroke = Instance.new("UIStroke")
@@ -1660,7 +1674,7 @@ local function createCircleLineSlider(parent, opts)
 	valueBox.BackgroundTransparency = 1
 	valueBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 	valueBox.Text = ""
-	valueBox.TextSize = 11
+	valueBox.TextSize = 10
 	valueBox.Font = Enum.Font.GothamBold
 	valueBox.ClearTextOnFocus = false
 	valueBox.Parent = valueBoxHolder
@@ -1791,37 +1805,37 @@ end
 --==================================================
 
 local settingsTab = Instance.new("ScrollingFrame")
-settingsTab.Size = UDim2.new(1, 0, 1, -35)
-settingsTab.Position = UDim2.new(0, 0, 0, 35)
+settingsTab.Size = UDim2.new(1, 0, 1, -30)
+settingsTab.Position = UDim2.new(0, 0, 0, 30)
 settingsTab.CanvasSize = UDim2.new(0, 0, 0, 0)
-settingsTab.ScrollBarThickness = 4
+settingsTab.ScrollBarThickness = 3
 settingsTab.ScrollBarImageColor3 = Color3.fromRGB(70, 70, 90)
 settingsTab.BackgroundTransparency = 1
 settingsTab.Visible = false
 settingsTab.Parent = mainFrame
 
 local settingsLayout = Instance.new("UIListLayout")
-settingsLayout.Padding = UDim.new(0, 8)
+settingsLayout.Padding = UDim.new(0, 6)
 settingsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
 settingsLayout.Parent = settingsTab
 
 settingsLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-	settingsTab.CanvasSize = UDim2.new(0, 0, 0, settingsLayout.AbsoluteContentSize.Y + 16)
+	settingsTab.CanvasSize = UDim2.new(0, 0, 0, settingsLayout.AbsoluteContentSize.Y + 12)
 end)
 
 local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 8)
-padding.PaddingBottom = UDim.new(0, 8)
+padding.PaddingTop = UDim.new(0, 6)
+padding.PaddingBottom = UDim.new(0, 6)
 padding.Parent = settingsTab
 
 local function createSectionHeader(titleKey, order)
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -28, 0, 16)
+	lbl.Size = UDim2.new(1, -20, 0, 14)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = tr(titleKey)
 	lbl.TextColor3 = Color3.fromRGB(150, 155, 185)
-	lbl.TextSize = 11
+	lbl.TextSize = 10
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.LayoutOrder = order
@@ -1832,13 +1846,13 @@ end
 
 local function createSettingButton(defaultText, order)
 	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(1, -28, 0, 32)
+	frame.Size = UDim2.new(1, -20, 0, 28)
 	frame.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
 	frame.LayoutOrder = order
 	frame.Parent = settingsTab
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 7)
 	corner.Parent = frame
 
 	local stroke = Instance.new("UIStroke")
@@ -1851,7 +1865,7 @@ local function createSettingButton(defaultText, order)
 	btn.BackgroundTransparency = 1
 	btn.Text = defaultText or ""
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.TextSize = 12
+	btn.TextSize = 11
 	btn.Font = Enum.Font.GothamMedium
 	btn.Parent = frame
 
@@ -1899,14 +1913,14 @@ local borderDropdownBtn, borderDropdownStroke = createSettingButton("", 6)
 
 -- Expandable Border Color Dropdown Container (Options + Custom 3 RGB TextBoxes right under "Custom")
 local borderDropdownContainer = Instance.new("Frame")
-borderDropdownContainer.Size = UDim2.new(1, -28, 0, (#BORDER_PRESETS * 26) + 36)
+borderDropdownContainer.Size = UDim2.new(1, -20, 0, (#BORDER_PRESETS * 24) + 36)
 borderDropdownContainer.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
 borderDropdownContainer.LayoutOrder = 7
 borderDropdownContainer.Visible = false
 borderDropdownContainer.Parent = settingsTab
 
 local dropdownCorner = Instance.new("UICorner")
-dropdownCorner.CornerRadius = UDim.new(0, 8)
+dropdownCorner.CornerRadius = UDim.new(0, 7)
 dropdownCorner.Parent = borderDropdownContainer
 
 local dropdownStroke = Instance.new("UIStroke")
@@ -1927,7 +1941,7 @@ dropdownPad.Parent = borderDropdownContainer
 
 -- Standalone 3 RGB TextBoxes Row (shown right under "Custom" option or when "Custom" is active)
 local rgbThreeBoxesFrame = Instance.new("Frame")
-rgbThreeBoxesFrame.Size = UDim2.new(1, -8, 0, 28)
+rgbThreeBoxesFrame.Size = UDim2.new(1, -8, 0, 24)
 rgbThreeBoxesFrame.BackgroundTransparency = 1
 rgbThreeBoxesFrame.LayoutOrder = #BORDER_PRESETS + 1
 rgbThreeBoxesFrame.Visible = (savedData.settings.emoteBorderColor == "custom")
@@ -1941,7 +1955,7 @@ local function makeSingleRgbBox(placeholderKey, xScale, xOffset, widthScale, wid
 	boxHolder.Parent = rgbThreeBoxesFrame
 
 	local holderCorner = Instance.new("UICorner")
-	holderCorner.CornerRadius = UDim.new(0, 6)
+	holderCorner.CornerRadius = UDim.new(0, 5)
 	holderCorner.Parent = boxHolder
 
 	local holderStroke = Instance.new("UIStroke")
@@ -1950,14 +1964,14 @@ local function makeSingleRgbBox(placeholderKey, xScale, xOffset, widthScale, wid
 	holderStroke.Parent = boxHolder
 
 	local box = Instance.new("TextBox")
-	box.Size = UDim2.new(1, -6, 1, 0)
-	box.Position = UDim2.new(0, 3, 0, 0)
+	box.Size = UDim2.new(1, -4, 1, 0)
+	box.Position = UDim2.new(0, 2, 0, 0)
 	box.BackgroundTransparency = 1
 	box.TextColor3 = Color3.fromRGB(255, 255, 255)
 	box.Text = "255"
 	box.PlaceholderText = tr(placeholderKey)
 	box.PlaceholderColor3 = Color3.fromRGB(130, 130, 150)
-	box.TextSize = 11
+	box.TextSize = 10
 	box.Font = Enum.Font.GothamBold
 	box.ClearTextOnFocus = false
 	box.Parent = boxHolder
@@ -2095,16 +2109,16 @@ end)
 
 for idx, preset in ipairs(BORDER_PRESETS) do
 	local optBtn = Instance.new("TextButton")
-	optBtn.Size = UDim2.new(1, -8, 0, 24)
+	optBtn.Size = UDim2.new(1, -8, 0, 22)
 	optBtn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 	optBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	optBtn.TextSize = 11
+	optBtn.TextSize = 10
 	optBtn.Font = Enum.Font.GothamMedium
 	optBtn.LayoutOrder = idx
 	optBtn.Parent = borderDropdownContainer
 
 	local optCorner = Instance.new("UICorner")
-	optCorner.CornerRadius = UDim.new(0, 6)
+	optCorner.CornerRadius = UDim.new(0, 5)
 	optCorner.Parent = optBtn
 
 	addTextStroke(optBtn)
@@ -2360,6 +2374,31 @@ local function applySavedSearchFilter()
 	end
 end
 
+local function removeEmoteFromSaved(emoteId)
+	local numericId = tonumber(emoteId)
+	if not numericId or not savedEmotesMap[numericId] then
+		return
+	end
+
+	for i = #savedEmotesList, 1, -1 do
+		if savedEmotesList[i].id == numericId then
+			table.remove(savedEmotesList, i)
+		end
+	end
+	savedEmotesMap[numericId] = nil
+	savedShortcutButtons[numericId] = nil
+
+	if savedRowFrames[numericId] and savedRowFrames[numericId].row then
+		savedRowFrames[numericId].row:Destroy()
+		savedRowFrames[numericId] = nil
+	end
+
+	-- Keep on-screen shortcut intact; only remove from Saved tab
+	updateSingleEmoteVisuals(numericId)
+	refreshShortcutLayout()
+	task.defer(saveAllData)
+end
+
 local function createSavedEmoteRow(emoteEntry)
 	local emoteId = tonumber(emoteEntry.id)
 	if not emoteId then return end
@@ -2377,24 +2416,24 @@ local function createSavedEmoteRow(emoteEntry)
 
 	local rowWrapper = Instance.new("Frame")
 	rowWrapper.Name = "SavedRow_" .. tostring(emoteId)
-	rowWrapper.Size = UDim2.new(1, 0, 0, 44)
+	rowWrapper.Size = UDim2.new(1, 0, 0, 38)
 	rowWrapper.BackgroundTransparency = 1
 	rowWrapper.LayoutOrder = savedOrderCounter
 	rowWrapper.Parent = scrollFrame
 
 	local container = Instance.new("Frame")
-	container.Size = UDim2.new(1, 0, 0, 44)
+	container.Size = UDim2.new(1, 0, 0, 38)
 	container.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
 	container.BorderSizePixel = 0
 	container.Parent = rowWrapper
 
 	local containerCorner = Instance.new("UICorner")
-	containerCorner.CornerRadius = UDim.new(0, 8)
+	containerCorner.CornerRadius = UDim.new(0, 7)
 	containerCorner.Parent = container
 
 	local thumb = Instance.new("ImageLabel")
-	thumb.Size = UDim2.new(0, 34, 0, 34)
-	thumb.Position = UDim2.new(0, 4, 0, 5)
+	thumb.Size = UDim2.new(0, 30, 0, 30)
+	thumb.Position = UDim2.new(0, 4, 0, 4)
 	thumb.BackgroundTransparency = 1
 	thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(emoteId) .. "&w=150&h=150"
 	thumb.Parent = container
@@ -2404,8 +2443,8 @@ local function createSavedEmoteRow(emoteEntry)
 	thumbCorner.Parent = thumb
 
 	local playBtnFrame = Instance.new("Frame")
-	playBtnFrame.Size = UDim2.new(1, -172, 1, 0)
-	playBtnFrame.Position = UDim2.new(0, 42, 0, 0)
+	playBtnFrame.Size = UDim2.new(1, -148, 1, -4)
+	playBtnFrame.Position = UDim2.new(0, 38, 0, 2)
 	playBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 	playBtnFrame.Parent = container
 
@@ -2415,7 +2454,7 @@ local function createSavedEmoteRow(emoteEntry)
 
 	local playStroke = Instance.new("UIStroke")
 	playStroke.Color = Color3.fromRGB(60, 60, 85)
-	playStroke.Thickness = 1.2
+	playStroke.Thickness = 1
 	playStroke.Parent = playBtnFrame
 
 	local playBtn = Instance.new("TextButton")
@@ -2423,7 +2462,7 @@ local function createSavedEmoteRow(emoteEntry)
 	playBtn.BackgroundTransparency = 1
 	playBtn.Text = emoteEntry.name
 	playBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	playBtn.TextSize = 11
+	playBtn.TextSize = 10
 	playBtn.Font = Enum.Font.GothamSemibold
 	playBtn.TextXAlignment = Enum.TextXAlignment.Center
 	playBtn.Parent = playBtnFrame
@@ -2432,18 +2471,18 @@ local function createSavedEmoteRow(emoteEntry)
 
 	-- Star button (toggle favorite status; does NOT remove from Saved or touch on-screen shortcut)
 	local starBtnFrame = Instance.new("Frame")
-	starBtnFrame.Size = UDim2.new(0, 26, 0, 30)
-	starBtnFrame.Position = UDim2.new(1, -126, 0.5, -15)
+	starBtnFrame.Size = UDim2.new(0, 24, 0, 26)
+	starBtnFrame.Position = UDim2.new(1, -108, 0.5, -13)
 	starBtnFrame.Parent = container
 
 	local starBtnCorner = Instance.new("UICorner")
-	starBtnCorner.CornerRadius = UDim.new(0, 6)
+	starBtnCorner.CornerRadius = UDim.new(0, 5)
 	starBtnCorner.Parent = starBtnFrame
 
 	local starBtn = Instance.new("TextButton")
 	starBtn.Size = UDim2.new(1, 0, 1, 0)
 	starBtn.BackgroundTransparency = 1
-	starBtn.TextSize = 13
+	starBtn.TextSize = 12
 	starBtn.Font = Enum.Font.GothamBold
 	starBtn.Parent = starBtnFrame
 
@@ -2453,13 +2492,13 @@ local function createSavedEmoteRow(emoteEntry)
 	-- Shortcut toggle (+ / ✓)
 	local hasShortcut = shortcuts[emoteId] ~= nil
 	local shortcutBtnFrame = Instance.new("Frame")
-	shortcutBtnFrame.Size = UDim2.new(0, 26, 0, 30)
-	shortcutBtnFrame.Position = UDim2.new(1, -96, 0.5, -15)
+	shortcutBtnFrame.Size = UDim2.new(0, 24, 0, 26)
+	shortcutBtnFrame.Position = UDim2.new(1, -82, 0.5, -13)
 	shortcutBtnFrame.BackgroundColor3 = hasShortcut and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
 	shortcutBtnFrame.Parent = container
 
 	local scBtnCorner = Instance.new("UICorner")
-	scBtnCorner.CornerRadius = UDim.new(0, 6)
+	scBtnCorner.CornerRadius = UDim.new(0, 5)
 	scBtnCorner.Parent = shortcutBtnFrame
 
 	local shortcutAddBtn = Instance.new("TextButton")
@@ -2467,7 +2506,7 @@ local function createSavedEmoteRow(emoteEntry)
 	shortcutAddBtn.BackgroundTransparency = 1
 	shortcutAddBtn.Text = hasShortcut and "✓" or "+"
 	shortcutAddBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	shortcutAddBtn.TextSize = 12
+	shortcutAddBtn.TextSize = 11
 	shortcutAddBtn.Font = Enum.Font.GothamBold
 	shortcutAddBtn.Parent = shortcutBtnFrame
 
@@ -2476,13 +2515,13 @@ local function createSavedEmoteRow(emoteEntry)
 
 	-- Per-emote settings button (⚙)
 	local itemSettingsBtnFrame = Instance.new("Frame")
-	itemSettingsBtnFrame.Size = UDim2.new(0, 26, 0, 30)
-	itemSettingsBtnFrame.Position = UDim2.new(1, -66, 0.5, -15)
+	itemSettingsBtnFrame.Size = UDim2.new(0, 24, 0, 26)
+	itemSettingsBtnFrame.Position = UDim2.new(1, -56, 0.5, -13)
 	itemSettingsBtnFrame.BackgroundColor3 = Color3.fromRGB(32, 34, 48)
 	itemSettingsBtnFrame.Parent = container
 
 	local itemSettingsCorner = Instance.new("UICorner")
-	itemSettingsCorner.CornerRadius = UDim.new(0, 6)
+	itemSettingsCorner.CornerRadius = UDim.new(0, 5)
 	itemSettingsCorner.Parent = itemSettingsBtnFrame
 
 	local itemSettingsBtn = Instance.new("TextButton")
@@ -2490,7 +2529,7 @@ local function createSavedEmoteRow(emoteEntry)
 	itemSettingsBtn.BackgroundTransparency = 1
 	itemSettingsBtn.Text = "⚙"
 	itemSettingsBtn.TextColor3 = Color3.fromRGB(210, 215, 240)
-	itemSettingsBtn.TextSize = 13
+	itemSettingsBtn.TextSize = 12
 	itemSettingsBtn.Font = Enum.Font.GothamBold
 	itemSettingsBtn.Parent = itemSettingsBtnFrame
 
@@ -2498,13 +2537,13 @@ local function createSavedEmoteRow(emoteEntry)
 
 	-- Trash button (removes from Saved tab ONLY; keeps on-screen shortcut)
 	local trashBtnFrame = Instance.new("Frame")
-	trashBtnFrame.Size = UDim2.new(0, 26, 0, 30)
-	trashBtnFrame.Position = UDim2.new(1, -36, 0.5, -15)
+	trashBtnFrame.Size = UDim2.new(0, 24, 0, 26)
+	trashBtnFrame.Position = UDim2.new(1, -30, 0.5, -13)
 	trashBtnFrame.BackgroundColor3 = Color3.fromRGB(52, 24, 28)
 	trashBtnFrame.Parent = container
 
 	local trashCorner = Instance.new("UICorner")
-	trashCorner.CornerRadius = UDim.new(0, 6)
+	trashCorner.CornerRadius = UDim.new(0, 5)
 	trashCorner.Parent = trashBtnFrame
 
 	local trashStroke = Instance.new("UIStroke")
@@ -2517,7 +2556,7 @@ local function createSavedEmoteRow(emoteEntry)
 	trashBtn.BackgroundTransparency = 1
 	trashBtn.Text = "🗑"
 	trashBtn.TextColor3 = Color3.fromRGB(255, 120, 120)
-	trashBtn.TextSize = 12
+	trashBtn.TextSize = 11
 	trashBtn.Font = Enum.Font.GothamBold
 	trashBtn.Parent = trashBtnFrame
 
@@ -2526,15 +2565,15 @@ local function createSavedEmoteRow(emoteEntry)
 	-- Collapsible Per-Emote Settings Panel (Rename / Speed Circle Slider + Input / Apply Settings / Reset All Settings)
 	local panelExpanded = false
 	local panelFrame = Instance.new("Frame")
-	panelFrame.Size = UDim2.new(1, 0, 0, 108)
-	panelFrame.Position = UDim2.new(0, 0, 0, 48)
+	panelFrame.Size = UDim2.new(1, 0, 0, 102)
+	panelFrame.Position = UDim2.new(0, 0, 0, 41)
 	panelFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
 	panelFrame.BorderSizePixel = 0
 	panelFrame.Visible = false
 	panelFrame.Parent = rowWrapper
 
 	local panelCorner = Instance.new("UICorner")
-	panelCorner.CornerRadius = UDim.new(0, 8)
+	panelCorner.CornerRadius = UDim.new(0, 7)
 	panelCorner.Parent = panelFrame
 
 	local panelStroke = Instance.new("UIStroke")
@@ -2543,14 +2582,14 @@ local function createSavedEmoteRow(emoteEntry)
 	panelStroke.Parent = panelFrame
 
 	local renameBox = Instance.new("TextBox")
-	renameBox.Size = UDim2.new(1, -66, 0, 24)
-	renameBox.Position = UDim2.new(0, 8, 0, 6)
+	renameBox.Size = UDim2.new(1, -62, 0, 22)
+	renameBox.Position = UDim2.new(0, 6, 0, 5)
 	renameBox.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 	renameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 	renameBox.Text = emoteEntry.name
 	renameBox.PlaceholderText = tr("rename_placeholder")
 	renameBox.PlaceholderColor3 = Color3.fromRGB(125, 125, 145)
-	renameBox.TextSize = 11
+	renameBox.TextSize = 10
 	renameBox.Font = Enum.Font.Gotham
 	renameBox.ClearTextOnFocus = false
 	renameBox.Parent = panelFrame
@@ -2562,12 +2601,12 @@ local function createSavedEmoteRow(emoteEntry)
 	renameCorner.Parent = renameBox
 
 	local renameApplyBtn = Instance.new("TextButton")
-	renameApplyBtn.Size = UDim2.new(0, 52, 0, 24)
-	renameApplyBtn.Position = UDim2.new(1, -60, 0, 6)
+	renameApplyBtn.Size = UDim2.new(0, 48, 0, 22)
+	renameApplyBtn.Position = UDim2.new(1, -54, 0, 5)
 	renameApplyBtn.BackgroundColor3 = Color3.fromRGB(45, 58, 86)
 	renameApplyBtn.Text = tr("rename_btn")
 	renameApplyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	renameApplyBtn.TextSize = 11
+	renameApplyBtn.TextSize = 10
 	renameApplyBtn.Font = Enum.Font.GothamBold
 	renameApplyBtn.Parent = panelFrame
 
@@ -2578,25 +2617,25 @@ local function createSavedEmoteRow(emoteEntry)
 	renameApplyCorner.Parent = renameApplyBtn
 
 	local speedSlider, speedSliderRow = createCircleLineSlider(panelFrame, {
-		size = UDim2.new(1, -16, 0, 36),
+		size = UDim2.new(1, -12, 0, 34),
 		min = 0.25,
 		max = 3,
 		step = 0.05,
 		isFloat = true,
 		decimals = 2,
-		boxWidth = 48,
+		boxWidth = 44,
 		initial = getEmoteEffectiveSpeed(emoteId),
 		labelText = tr("speed_label")
 	})
-	speedSliderRow.Position = UDim2.new(0, 8, 0, 34)
+	speedSliderRow.Position = UDim2.new(0, 6, 0, 31)
 
 	local applySettingsBtn = Instance.new("TextButton")
-	applySettingsBtn.Size = UDim2.new(0.5, -12, 0, 24)
-	applySettingsBtn.Position = UDim2.new(0, 8, 0, 76)
+	applySettingsBtn.Size = UDim2.new(0.5, -9, 0, 22)
+	applySettingsBtn.Position = UDim2.new(0, 6, 0, 72)
 	applySettingsBtn.BackgroundColor3 = Color3.fromRGB(34, 72, 52)
 	applySettingsBtn.Text = tr("apply_settings")
 	applySettingsBtn.TextColor3 = Color3.fromRGB(190, 255, 210)
-	applySettingsBtn.TextSize = 11
+	applySettingsBtn.TextSize = 10
 	applySettingsBtn.Font = Enum.Font.GothamBold
 	applySettingsBtn.Parent = panelFrame
 
@@ -2607,12 +2646,12 @@ local function createSavedEmoteRow(emoteEntry)
 	applySettingsCorner.Parent = applySettingsBtn
 
 	local resetAllBtn = Instance.new("TextButton")
-	resetAllBtn.Size = UDim2.new(0.5, -12, 0, 24)
-	resetAllBtn.Position = UDim2.new(0.5, 4, 0, 76)
+	resetAllBtn.Size = UDim2.new(0.5, -9, 0, 22)
+	resetAllBtn.Position = UDim2.new(0.5, 3, 0, 72)
 	resetAllBtn.BackgroundColor3 = Color3.fromRGB(66, 28, 32)
 	resetAllBtn.Text = tr("reset_all")
 	resetAllBtn.TextColor3 = Color3.fromRGB(255, 155, 155)
-	resetAllBtn.TextSize = 11
+	resetAllBtn.TextSize = 10
 	resetAllBtn.Font = Enum.Font.GothamBold
 	resetAllBtn.Parent = panelFrame
 
@@ -2682,7 +2721,7 @@ local function createSavedEmoteRow(emoteEntry)
 
 		panelExpanded = false
 		panelFrame.Visible = false
-		rowWrapper.Size = UDim2.new(1, 0, 0, 44)
+		rowWrapper.Size = UDim2.new(1, 0, 0, 38)
 
 		task.defer(saveAllData)
 	end)
@@ -2710,7 +2749,7 @@ local function createSavedEmoteRow(emoteEntry)
 		speedSlider.setValue(getEmoteEffectiveSpeed(emoteId), false, false, true)
 		renameBox.Text = emoteEntry.name
 		panelFrame.Visible = panelExpanded
-		rowWrapper.Size = UDim2.new(1, 0, 0, panelExpanded and 152 or 44)
+		rowWrapper.Size = UDim2.new(1, 0, 0, panelExpanded and 146 or 38)
 	end)
 
 	playBtn.Activated:Connect(function()
@@ -2732,23 +2771,7 @@ local function createSavedEmoteRow(emoteEntry)
 	end)
 
 	trashBtn.Activated:Connect(function()
-		for i = #savedEmotesList, 1, -1 do
-			if savedEmotesList[i].id == emoteId then
-				table.remove(savedEmotesList, i)
-			end
-		end
-		savedEmotesMap[emoteId] = nil
-		savedShortcutButtons[emoteId] = nil
-
-		if savedRowFrames[emoteId] and savedRowFrames[emoteId].row then
-			savedRowFrames[emoteId].row:Destroy()
-			savedRowFrames[emoteId] = nil
-		end
-
-		-- Keep on-screen shortcut intact; only remove from Saved tab
-		updateSingleEmoteVisuals(emoteId)
-		refreshShortcutLayout()
-		task.defer(saveAllData)
+		removeEmoteFromSaved(emoteId)
 	end)
 
 	savedRowFrames[emoteId] = {
@@ -2801,8 +2824,8 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(applySavedSearchFilter)
 
 --==================================================
 -- CATALOG ROW BUILDER
--- (+) = ADD TO SAVED ONLY (DOES NOT FAVORITE)
--- (★) = TOGGLE FAVORITE (DOES NOT CREATE SCREEN SHORTCUT)
+-- (+ / ✓) = ADD TO OR REMOVE FROM SAVED (NEVER FAVORITES)
+-- (★) = TOGGLE FAVORITE ONLY (DOES NOT CREATE SHORTCUT)
 --==================================================
 
 local function createCatalogEmoteRow(emote, layoutOrder)
@@ -2810,18 +2833,18 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	if not emoteId then return end
 
 	local container = Instance.new("Frame")
-	container.Size = UDim2.new(1, 0, 0, 44)
+	container.Size = UDim2.new(1, 0, 0, 38)
 	container.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
 	container.BorderSizePixel = 0
 	container.LayoutOrder = layoutOrder or 1
 	container.Parent = catalogScrollFrame
 
 	local containerCorner = Instance.new("UICorner")
-	containerCorner.CornerRadius = UDim.new(0, 8)
+	containerCorner.CornerRadius = UDim.new(0, 7)
 	containerCorner.Parent = container
 
 	local thumb = Instance.new("ImageLabel")
-	thumb.Size = UDim2.new(0, 36, 0, 36)
+	thumb.Size = UDim2.new(0, 30, 0, 30)
 	thumb.Position = UDim2.new(0, 4, 0, 4)
 	thumb.BackgroundTransparency = 1
 	thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(emoteId) .. "&w=150&h=150"
@@ -2832,8 +2855,8 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	thumbCorner.Parent = thumb
 
 	local playBtnFrame = Instance.new("Frame")
-	playBtnFrame.Size = UDim2.new(1, -114, 1, 0)
-	playBtnFrame.Position = UDim2.new(0, 44, 0, 0)
+	playBtnFrame.Size = UDim2.new(1, -96, 1, -4)
+	playBtnFrame.Position = UDim2.new(0, 38, 0, 2)
 	playBtnFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 	playBtnFrame.Parent = container
 
@@ -2843,7 +2866,7 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 
 	local playStroke = Instance.new("UIStroke")
 	playStroke.Color = Color3.fromRGB(60, 60, 85)
-	playStroke.Thickness = 1.2
+	playStroke.Thickness = 1
 	playStroke.Parent = playBtnFrame
 
 	local displayName = (savedEmotesMap[emoteId] and savedEmotesMap[emoteId].name) or emote.name
@@ -2853,7 +2876,7 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	playBtn.BackgroundTransparency = 1
 	playBtn.Text = displayName
 	playBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	playBtn.TextSize = 12
+	playBtn.TextSize = 11
 	playBtn.Font = Enum.Font.GothamSemibold
 	playBtn.TextXAlignment = Enum.TextXAlignment.Center
 	playBtn.Parent = playBtnFrame
@@ -2861,8 +2884,8 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	addTextStroke(playBtn)
 
 	local starBtnFrame = Instance.new("Frame")
-	starBtnFrame.Size = UDim2.new(0, 30, 0, 32)
-	starBtnFrame.Position = UDim2.new(1, -68, 0.5, -16)
+	starBtnFrame.Size = UDim2.new(0, 26, 0, 28)
+	starBtnFrame.Position = UDim2.new(1, -56, 0.5, -14)
 	starBtnFrame.Parent = container
 
 	local starBtnCorner = Instance.new("UICorner")
@@ -2872,7 +2895,7 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	local starBtn = Instance.new("TextButton")
 	starBtn.Size = UDim2.new(1, 0, 1, 0)
 	starBtn.BackgroundTransparency = 1
-	starBtn.TextSize = 14
+	starBtn.TextSize = 13
 	starBtn.Font = Enum.Font.GothamBold
 	starBtn.Parent = starBtnFrame
 
@@ -2881,9 +2904,9 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	catalogStarButtons[emoteId] = { btn = starBtn, frame = starBtnFrame }
 
 	local addBtnFrame = Instance.new("Frame")
-	addBtnFrame.Size = UDim2.new(0, 30, 0, 32)
-	addBtnFrame.Position = UDim2.new(1, -34, 0.5, -16)
-	addBtnFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
+	addBtnFrame.Size = UDim2.new(0, 26, 0, 28)
+	addBtnFrame.Position = UDim2.new(1, -28, 0.5, -14)
+	addBtnFrame.BackgroundColor3 = (savedEmotesMap[emoteId] ~= nil) and Color3.fromRGB(35, 58, 42) or Color3.fromRGB(35, 35, 48)
 	addBtnFrame.Parent = container
 
 	local addBtnCorner = Instance.new("UICorner")
@@ -2893,13 +2916,14 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	local addBtn = Instance.new("TextButton")
 	addBtn.Size = UDim2.new(1, 0, 1, 0)
 	addBtn.BackgroundTransparency = 1
-	addBtn.Text = "+"
+	addBtn.Text = (savedEmotesMap[emoteId] ~= nil) and "✓" or "+"
 	addBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	addBtn.TextSize = 14
+	addBtn.TextSize = 13
 	addBtn.Font = Enum.Font.GothamBold
 	addBtn.Parent = addBtnFrame
 
 	addTextStroke(addBtn)
+	catalogAddButtons[emoteId] = { btn = addBtn, frame = addBtnFrame }
 
 	playBtn.Activated:Connect(function()
 		playEmoteById(emoteId)
@@ -2916,7 +2940,11 @@ local function createCatalogEmoteRow(emote, layoutOrder)
 	end)
 
 	addBtn.Activated:Connect(function()
-		addEmoteToSaved({ id = emoteId, name = emote.name, defaultName = emote.name }, true, false)
+		if savedEmotesMap[emoteId] then
+			removeEmoteFromSaved(emoteId)
+		else
+			addEmoteToSaved({ id = emoteId, name = emote.name, defaultName = emote.name }, true, false)
+		end
 	end)
 
 	return container
@@ -2941,6 +2969,7 @@ local function clearCatalogResults()
 	end
 	table.clear(seenCatalogIds)
 	table.clear(catalogStarButtons)
+	table.clear(catalogAddButtons)
 	nextCatalogOrder = 1
 	loadMoreBtnFrame = nil
 end
@@ -2952,19 +2981,19 @@ local function createLoadMoreButton(onClick)
 	end
 
 	local btnFrame = Instance.new("Frame")
-	btnFrame.Size = UDim2.new(1, 0, 0, 34)
+	btnFrame.Size = UDim2.new(1, 0, 0, 28)
 	btnFrame.BackgroundColor3 = Color3.fromRGB(32, 32, 46)
 	btnFrame.BorderSizePixel = 0
 	btnFrame.LayoutOrder = 999999
 	btnFrame.Parent = catalogScrollFrame
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 7)
+	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = btnFrame
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = Color3.fromRGB(70, 70, 98)
-	stroke.Thickness = 1.2
+	stroke.Thickness = 1
 	stroke.Parent = btnFrame
 
 	local btn = Instance.new("TextButton")
@@ -2972,7 +3001,7 @@ local function createLoadMoreButton(onClick)
 	btn.BackgroundTransparency = 1
 	btn.Text = tr("load_more")
 	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.TextSize = 12
+	btn.TextSize = 11
 	btn.Font = Enum.Font.GothamBold
 	btn.Parent = btnFrame
 
